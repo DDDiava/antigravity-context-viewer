@@ -10424,14 +10424,21 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
             const matched = new Set(request.stepIndices.flatMap(step =>
               (existingByStep.get(stepKey(source, sessionId, step)) || []).filter(other =>
                 !matchedTranscriptRows.has(other) &&
-                (!request.responseId || !other.responseId) &&
+                (!request.responseId || !other.responseId || request.responseId === other.responseId) &&
+                areCallRecordsModelCompatible(request, other) &&
+                areLedgerCallTimestampsCompatible(request, other) &&
                 request.inputTokens === other.inputTokens && request.outputTokens === other.outputTokens &&
                 request.cacheReadTokens === other.cacheReadTokens)));
             if (matched.size === 1) {
               const [original] = matched;
               matchedTranscriptRows.add(original);
+              // Model enrichment can recover responseId while callId still holds
+              // the transcript's step fallback. Promote both copies to one identity.
+              const canonicalId = request.responseId || original.callId;
+              Object.assign(original, mergeSameCallRecords(original, request, canonicalId));
               original.requestStartMs = request.requestStartMs;
               original.requestEndMs = request.requestEndMs;
+              seenEvents.set(canonicalId, original);
               continue;
             }
             const event = { ...request, source, modelKey: normalizeModelId(request.model) };

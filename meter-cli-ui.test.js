@@ -83,7 +83,7 @@ test('standalone requests join CLI account observations to SQLite generations ac
   const logs = path.join(agCliDir, 'brain', cliId, '.system_generated', 'logs');
   fs.mkdirSync(logs, { recursive: true });
   fs.writeFileSync(path.join(logs, 'transcript.jsonl'), JSON.stringify({
-    responseId: `${cliId}-2`, step_index: 2, model: 'gemini-4-neon', created_at: new Date(at(4)).toISOString(), input_tokens: 20, output_tokens: 5
+    step_index: 2, model: 'gemini-4-neon', created_at: new Date(at(4)).toISOString(), input_tokens: 20, output_tokens: 5
   }) + '\n');
 
   fs.mkdirSync(agDir, { recursive: true });
@@ -102,6 +102,8 @@ test('standalone requests join CLI account observations to SQLite generations ac
   assert.deepEqual(old.requests.map(row => row.inputTokens), [30, 10]);
   const shared = await queryCliRequestHistory({ ...dirs, account: twentyKey, source: 'cli' });
   assert.deepEqual(shared.requests.map(row => [row.account, row.inputTokens]), [[twenty, 20]]);
+  const sharedUsage = await queryCliUsage({ ...dirs, period: 'all', account: twentyKey });
+  assert.equal(sharedUsage.accounts.find(row => row.accountScopeKey === twentyKey).totalTokens, 25);
   const personal1 = await queryCliRequestHistory({ ...dirs, account: fiveKey, limit: 1 });
   assert.equal(personal1.total, 3);
   assert.deepEqual(personal1.requests.map(row => row.inputTokens), [40]);
@@ -119,6 +121,31 @@ test('standalone requests join CLI account observations to SQLite generations ac
   assert.equal((await fetch(`${dash.baseUrl}/api/requests?page=-1`)).status, 400);
   assert.equal((await fetch(`${dash.baseUrl}/api/requests`, { headers: { Origin: 'http://localhost:1234' } })).status, 403);
   assert.doesNotThrow(() => compileFunction(renderDashboardHtml().match(/<script>([\s\S]*?)<\/script>/)[1]));
+
+  // Previously persisted fallback and response IDs must reconcile on read as well.
+  const saved = JSON.parse(fs.readFileSync(ledger, 'utf8'));
+  const persisted = { cascadeId: cliId, source: 'cli', stepIndex: 2, model: 'gemini-4-neon',
+    timestamp: at(4), inputTokens: 20, cacheReadTokens: 0, outputTokens: 5, status: 'final' };
+  saved.calls[`${cliId}#2`] = { ...persisted, callId: `${cliId}#2` };
+  saved.calls[`${cliId}-2`] = { ...persisted, callId: `${cliId}-2`, responseId: `${cliId}-2` };
+  fs.writeFileSync(ledger, JSON.stringify(saved));
+  const savedBytes = fs.readFileSync(ledger);
+  const restored = await queryCliRequestHistory({ ...dirs, account: twentyKey, source: 'cli' });
+  assert.equal(restored.total, 1);
+  assert.equal((await queryCliUsage({ ...dirs, period: 'all', account: twentyKey }))
+    .accounts.find(row => row.accountScopeKey === twentyKey).totalTokens, 25);
+  assert.deepEqual(fs.readFileSync(ledger), savedBytes);
+
+  // Two real response IDs at the same step remain separate even with equal usage.
+  const extraDb = new DatabaseSync(dbFile);
+  const extraUsage = message(integer(2, 20), integer(3, 5), bytes(7, Buffer.from(`${cliId}-retry`)));
+  extraDb.prepare('INSERT INTO gen_metadata VALUES (?, ?)').run(102,
+    message(bytes(1, message(bytes(4, extraUsage), bytes(19, Buffer.from('gemini-4-neon')))), integer(2, 2)));
+  extraDb.close();
+  const retries = await queryCliRequestHistory({ ...dirs, account: twentyKey, source: 'cli' });
+  assert.equal(retries.total, 2);
+  assert.equal((await queryCliUsage({ ...dirs, period: 'all', account: twentyKey }))
+    .accounts.find(row => row.accountScopeKey === twentyKey).totalTokens, 50);
 });
 
 test('CLI session detail matches agy totals and keeps cache reads separate from usage totals', async (t) => {
