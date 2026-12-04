@@ -20,6 +20,7 @@ const origFsMethods = {
   existsSync: fs.existsSync
 };
 const { safeWriteJsonSync, safeReadJsonSync, withFileLockSync, withFileLockAsync } = require('./meter-storage');
+const { getCliAccountHistoryDir, loadCliAccountWindows, lookupCliAccount } = require('./meter-cli-account-history');
 const {
   buildCliProxyEnv,
   detectProxyConfig,
@@ -3687,6 +3688,9 @@ function mergeAccountAttributionFields(baseEntry = {}, incomingEntry = {}) {
 
 function matchTimestampAgainstSessions(startMs, endMs, source, accountSessions = [], matchOpts = {}) {
   const normSource = String(source || 'desktop').toLowerCase();
+  if (normSource === 'cli') {
+    return { accountScopeKey: null, confidence: 'unattributed', unattributedReason: 'missing_cli_account_observation' };
+  }
   if (normSource === 'ide') {
     return { accountScopeKey: null, confidence: 'unattributed', unattributedReason: 'unverified_source_ide' };
   }
@@ -3769,8 +3773,9 @@ function resolveCallAccountAttribution(call, options = {}, existing = null) {
     ? call.accountEmail.trim().toLowerCase()
     : '';
   const explicitScope = isValidAccountScopeKey(call.accountScopeKey) ? call.accountScopeKey.trim() : null;
+  const callSource = String(call.source || existing?.source || 'desktop').toLowerCase();
   const isHardBound = Boolean(explicitEmail || (explicitScope && (call.isKeepalive || call.accountAttributionConfidence === 'explicit_account_email' || call.accountAttributionConfidence === 'keepalive_bound')));
-  if (isHardBound || (explicitScope && !Array.isArray(options.accountSessions))) {
+  if (isHardBound || (callSource !== 'cli' && explicitScope && !Array.isArray(options.accountSessions))) {
     return {
       accountScopeKey: explicitScope || buildAccountScopeKey(explicitEmail),
       accountAttributionConfidence: call.accountAttributionConfidence || (call.isKeepalive ? 'keepalive_bound' : 'explicit_account_email'),
@@ -3779,7 +3784,13 @@ function resolveCallAccountAttribution(call, options = {}, existing = null) {
     };
   }
 
-  const callSource = String(call.source || existing?.source || 'desktop').toLowerCase();
+  if (callSource === 'cli') {
+    return {
+      accountScopeKey: null,
+      accountAttributionConfidence: 'unattributed',
+      unattributedReason: 'missing_cli_account_observation'
+    };
+  }
   if (Array.isArray(options.accountSessions)) {
     if (callSource === 'ide') {
       return {
@@ -3889,6 +3900,30 @@ function resolveCallAccountAttribution(call, options = {}, existing = null) {
     accountScopeKey: null,
     accountAttributionConfidence: 'unattributed',
     unattributedReason: 'missing_account_context'
+  };
+}
+
+function resolveCliHistoryAccount(call, stateDir, windowsBySession, accountEmails) {
+  if (call?.source !== 'cli') return call;
+  if (call.accountEmail || (isValidAccountScopeKey(call.accountScopeKey) &&
+      ['explicit_account_email', 'keepalive_bound'].includes(call.accountAttributionConfidence))) {
+    const verified = resolveCallAccountAttribution(call);
+    if (verified.accountScopeKey && call.accountEmail) accountEmails[verified.accountScopeKey] = call.accountEmail;
+    return { ...call, ...verified };
+  }
+
+  const { startMs, endMs } = extractCallTimeBoundsMs(call);
+  const sessionId = call.cascadeId;
+  if (!windowsBySession.has(sessionId)) windowsBySession.set(sessionId, loadCliAccountWindows(stateDir, sessionId));
+  const email = lookupCliAccount(windowsBySession.get(sessionId), startMs, endMs);
+  const accountScopeKey = email ? buildAccountScopeKey(email) : null;
+  if (accountScopeKey) accountEmails[accountScopeKey] = email;
+  return {
+    ...call,
+    accountScopeKey,
+    accountAttributionConfidence: email ? 'cli_statusline_observed' : 'unattributed',
+    accountAttributionEvidence: email ? 'cli_statusline_session_window' : null,
+    unattributedReason: email ? null : 'missing_cli_account_observation'
   };
 }
 
@@ -4753,7 +4788,8 @@ function buildRepairAndMigrateLedgerExecutor({
       }
 
       // 显式保留用户/实验硬绑定的账号记录（keepalive / explicit email），其余均依据权威时间戳严格复核
-      if (copy.isKeepalive && curScope && copy.accountAttributionConfidence === 'keepalive_bound') {
+      if (curScope && ((copy.isKeepalive && copy.accountAttributionConfidence === 'keepalive_bound') ||
+          (copy.source === 'cli' && !copy.accountEmail && copy.accountAttributionConfidence === 'explicit_account_email'))) {
         if (copy.attributionRepairVersion !== CURRENT_ATTRIBUTION_REPAIR_VERSION) {
           copy.attributionRepairVersion = CURRENT_ATTRIBUTION_REPAIR_VERSION;
           hasContentChange = true;
@@ -8593,7 +8629,9 @@ function getEffectiveScanScopeKey(options = {}) {
     ? 'wsl=0'
     : (options.includeWsl === true ? 'wsl=1' : 'wsl=auto');
   const originTag = options.origin ? `origin=${normalizeLoopbackOrigin(options.origin) || String(options.origin).trim()}` : '';
-  const parts = [agDir, agCliDir, wslFlag, ...(originTag ? [originTag] : []), ...extraDesk, ...extraCli, ...wslRoots];
+  const stateTag = options.stateDir ? `state=${path.resolve(options.stateDir)}` : '';
+  const requestTag = options.requestHistory ? `requests=${JSON.stringify(options.requestHistory)}` : '';
+  const parts = [agDir, agCliDir, wslFlag, originTag, stateTag, requestTag, ...extraDesk, ...extraCli, ...wslRoots];
   return process.platform === 'win32'
     ? parts.map(p => p.toLowerCase()).join('|')
     : parts.join('|');
@@ -9162,6 +9200,7 @@ function extractStepMetaFromGenMetadataBlob(rawData) {
   let modelEnum = '';
   let requestedModel = '';
   let responseId = '';
+  let error = '';
   let ttftSec = null;
   let streamingSec = null;
   let parentCascadeId = '';
@@ -9191,6 +9230,8 @@ function extractStepMetaFromGenMetadataBlob(rawData) {
           p = item.next;
         }
       }
+    } else if (fn === 5 && wt === 2) {
+      error = buf.toString('utf8', vs, ve).trim();
     } else if (fn === 1 && wt === 2) {
       walkPbFields(buf, vs, ve, (cfn, cwt, _cval, cvs, cve) => {
         if (cwt !== 2) return;
@@ -9250,7 +9291,7 @@ function extractStepMetaFromGenMetadataBlob(rawData) {
   const resolvedExactId = modelEnum || rawModel || '';
   const resolvedRequestedModel = requestedModel || (modelEnum && rawModel && modelEnum !== rawModel ? modelEnum : '');
   if (!steps.length) return [];
-  if (!resolvedModel && !resolvedExactId && !resolvedRequestedModel && !responseId && ttftSec === null && streamingSec === null && !parentCascadeId && !rootCascadeId && !contextBreakdown) {
+  if (!resolvedModel && !resolvedExactId && !resolvedRequestedModel && !responseId && !error && ttftSec === null && streamingSec === null && !parentCascadeId && !rootCascadeId && !contextBreakdown) {
     return [];
   }
   const hasUsage = usageInputTokens !== null || usageOutputTokens !== null || usageCacheReadTokens !== null
@@ -9282,6 +9323,7 @@ function extractStepMetaFromGenMetadataBlob(rawData) {
     modelExactId: resolvedExactId,
     ...(resolvedRequestedModel ? { requestedModel: resolvedRequestedModel } : {}),
     responseId,
+    ...(error ? { error } : {}),
     ttftSec,
     streamingSec,
     parentCascadeId,
@@ -9383,7 +9425,7 @@ function getDbFileCacheSig(dbPath) {
  * - 当存在非空 -wal 且存在 -shm 时，使用 ?mode=ro（遵守 SQLite 锁读取一致 WAL 快照，不创建新伴生文件）；
  * - 当存在非空 -wal 但缺少 -shm 或只读受锁阻断时，安全降级返回空（保留未知，等待后续 checkpoint 后再回填）。
  */
-function loadConversationDbMeta(dbPath, selfCascadeId = '') {
+function loadConversationDbMeta(dbPath, selfCascadeId = '', { includeRequests = false } = {}) {
   const emptyResult = {
     stepMetaMap: new Map(),
     stepToModel: new Map(),
@@ -9393,7 +9435,8 @@ function loadConversationDbMeta(dbPath, selfCascadeId = '') {
     subagentRole: '',
     latestContext: null,
     readMode: 'skipped',
-    skippedReason: null
+    skippedReason: null,
+    ...(includeRequests ? { requests: [] } : {})
   };
   if (!dbPath || !origFsMethods.existsSync(dbPath)) {
     return { ...emptyResult, skippedReason: 'missing' };
@@ -9414,7 +9457,7 @@ function loadConversationDbMeta(dbPath, selfCascadeId = '') {
 
   const cacheKey = process.platform === 'win32' ? String(dbPath).toLowerCase() : String(dbPath);
   const cached = conversationDbMetaCache.get(cacheKey);
-  if (cached && cached.sig === sigInfo.sig) {
+  if (cached && cached.sig === sigInfo.sig && (!includeRequests || cached.value.requests)) {
     return cached.value;
   }
 
@@ -9437,14 +9480,21 @@ function loadConversationDbMeta(dbPath, selfCascadeId = '') {
   let rootCascadeId = '';
   let subagentType = '';
   let subagentRole = '';
+  let requests = [];
 
   let db = null;
   try {
     db = new DatabaseSync(targetUri, { readOnly: true });
     try {
-      const rows = db.prepare('SELECT data FROM gen_metadata').all();
-      for (const row of rows) {
+      let rows;
+      if (includeRequests) {
+        try { rows = db.prepare('SELECT idx, data FROM gen_metadata ORDER BY idx').all(); } catch {}
+      }
+      rows ||= db.prepare('SELECT data FROM gen_metadata').all();
+      const generations = includeRequests ? [] : null;
+      for (const [index, row] of rows.entries()) {
         const entries = extractStepMetaFromGenMetadataBlob(row?.data);
+        if (generations && (entries[0]?.usage || entries[0]?.error)) generations.push({ entries, index: row.idx ?? index });
         for (const item of entries) {
           if (!item || !Number.isInteger(item.stepIndex)) continue;
           stepMetaMap.set(item.stepIndex, item);
@@ -9464,6 +9514,7 @@ function loadConversationDbMeta(dbPath, selfCascadeId = '') {
           }
         }
       }
+      if (generations?.length) requests = extractSqliteHistoryRequests(db, generations, selfCascadeId);
     } catch {
       // 忽略缺失 gen_metadata 表或非预期 schema
     }
@@ -9500,6 +9551,7 @@ function loadConversationDbMeta(dbPath, selfCascadeId = '') {
     subagentRole,
     latestContext,
     contextByStep: selectStepContexts(stepMetaMap),
+    ...(includeRequests ? { requests } : {}),
     readMode,
     skippedReason: null
   };
@@ -9509,6 +9561,55 @@ function loadConversationDbMeta(dbPath, selfCascadeId = '') {
   }
   conversationDbMetaCache.set(cacheKey, { sig: sigInfo.sig, value: out });
   return out;
+}
+
+function extractSqliteHistoryRequests(db, generations, sessionId) {
+  const times = new Map();
+  for (const { idx, metadata } of db.prepare('SELECT idx, metadata FROM steps').all()) {
+    if (!metadata?.length) continue;
+    const payload = Buffer.from(metadata);
+    let startMs = null;
+    let endMs = null;
+    walkPbFields(payload, 0, payload.length, (field, wire, _value, start, end) => {
+      if (wire !== 2 || ![1, 7, 8, 32].includes(field)) return;
+      const seconds = parsePbDurationSec(payload, start, end);
+      if (!(seconds >= 946684800 && seconds <= 4102444800)) return;
+      const ms = Math.round(seconds * 1000);
+      if (field === 1 || field === 32) startMs = Math.min(startMs ?? ms, ms);
+      else endMs = Math.max(endMs ?? ms, ms);
+    });
+    times.set(idx, { startMs, endMs });
+  }
+  const fallbackCounts = new Map();
+  for (const { entries } of generations) {
+    if (entries[0].responseId) continue;
+    const step = Math.min(...entries.map(entry => entry.stepIndex));
+    fallbackCounts.set(step, (fallbackCounts.get(step) || 0) + 1);
+  }
+  return generations.flatMap(({ entries: steps, index }) => {
+    const stepIndices = steps.map(step => step.stepIndex).sort((a, b) => a - b);
+    const { model, modelExactId, modelLabel, responseId, usage, error, parentCascadeId, subagentType, ttftSec, streamingSec } = steps[0];
+    const stepIndex = stepIndices[0];
+    const timestamps = stepIndices.map(idx => times.get(idx)).filter(Boolean);
+    const starts = timestamps.map(pair => pair.startMs).filter(Number.isFinite);
+    if (!starts.length) return [];
+    const timestamp = Math.min(...starts);
+    const requestEndMs = Math.max(timestamp, ...timestamps.map(pair => pair.endMs ?? pair.startMs).filter(Number.isFinite));
+    const inputTokens = usage?.inputTokens || 0;
+    const cacheReadTokens = usage?.cacheReadTokens || 0;
+    const outputTokens = usage?.outputTokens || 0;
+    const totalTokens = inputTokens + cacheReadTokens + outputTokens;
+    if (totalTokens <= 0 && !error) return [];
+    const suffix = fallbackCounts.get(stepIndex) > 1 ? `@sqlite-${index}` : '';
+    return [{
+      ...usage, inputTokens, cacheReadTokens, outputTokens, model, modelExactId, modelLabel,
+      parentCascadeId, subagentType, ttftSec, streamingSec, ...(error ? { error } : {}),
+      totalTokens, callId: responseId || `${sessionId}#${stepIndex}${suffix}`,
+      ...(responseId ? { responseId } : {}),
+      cascadeId: sessionId, stepIndex, stepIndices, timestamp, requestStartMs: timestamp, requestEndMs,
+      created_at: new Date(timestamp).toISOString(), date: formatLocalDateKey(new Date(timestamp)), dateSource: 'sqlite', status: 'final'
+    }];
+  });
 }
 
 function loadStepModelMapFromSqlite(dbPath) {
@@ -10286,6 +10387,65 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
     } catch { }
   }
 
+  // The CLI may write generation usage only to SQLite, independently of transcript logging.
+  if (!options.fs && !isFsMonkeyPatched()) {
+    const existingByStep = new Map();
+    const stepKey = (source, sessionId, step) => `${source}:${String(sessionId).toLowerCase()}#${step}`;
+    for (const request of recentRequests) {
+      const key = stepKey(request.source, request.cascadeId, request.stepIndex);
+      const candidates = existingByStep.get(key) || [];
+      candidates.push(request);
+      existingByStep.set(key, candidates);
+    }
+    for (const [source, dirs] of [['desktop', desktopAgDirs], ['cli', cliAgDirs]]) {
+      for (const dir of dirs) {
+        const conversationDir = path.join(dir, 'conversations');
+        let names;
+        try { names = fs.readdirSync(conversationDir); } catch { continue; }
+        let scanned = 0;
+        for (const name of names) {
+          if (!UUID_SESSION_FILE_RE.test(name) || !name.toLowerCase().endsWith('.db')) continue;
+          if (++scanned % 20 === 0) await new Promise(resolve => setImmediate(resolve));
+          const sessionId = path.basename(name, path.extname(name));
+          const { requests } = loadConversationDbMeta(path.join(conversationDir, name), sessionId, { includeRequests: true });
+          const diskKeys = new Set();
+          const matchedTranscriptRows = new Set();
+          for (const request of requests) {
+            if (diskKeys.has(request.callId)) continue;
+            diskKeys.add(request.callId);
+            const sameId = seenEvents.get(request.callId);
+            if (sameId) {
+              if (sameId.source === source) {
+                sameId.requestStartMs = request.requestStartMs;
+                sameId.requestEndMs = request.requestEndMs;
+              }
+              continue;
+            }
+            const matched = new Set(request.stepIndices.flatMap(step =>
+              (existingByStep.get(stepKey(source, sessionId, step)) || []).filter(other =>
+                !matchedTranscriptRows.has(other) &&
+                (!request.responseId || !other.responseId) &&
+                request.inputTokens === other.inputTokens && request.outputTokens === other.outputTokens &&
+                request.cacheReadTokens === other.cacheReadTokens)));
+            if (matched.size === 1) {
+              const [original] = matched;
+              matchedTranscriptRows.add(original);
+              original.requestStartMs = request.requestStartMs;
+              original.requestEndMs = request.requestEndMs;
+              continue;
+            }
+            const event = { ...request, source, modelKey: normalizeModelId(request.model) };
+            const cost = calculateRequestApiCost(event);
+            event.isPriced = cost.isPriced;
+            event.costUSD = cost.costUSD ?? 0;
+            seenEvents.set(event.callId, event);
+            recentRequests.push(event);
+          }
+        }
+      }
+    }
+  }
+
   // 6. 自动识别套餐、加载归属窗口并先与既有持久化账本对齐，再由联合调用集合计算分来源与分日汇总（修复 Issue #77 删除会话吞用量问题）
   const now = new Date();
   const todayKey = formatLocalDateKey(now);
@@ -10716,7 +10876,21 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
     }
   }
 
-  const finalCallsEntries = Object.entries(effectiveCallsMap);
+  const cliAccountEmails = {};
+  const cliAccountWindows = new Map();
+  const attributeCliCall = call => resolveCliHistoryAccount(call, options.stateDir, cliAccountWindows, cliAccountEmails);
+  const finalCallsEntries = Object.entries(effectiveCallsMap).map(([key, call]) => {
+    const matched = matchedReqByCallKey.get(key);
+    if (call?.source === 'cli' && Number.isFinite(matched?.requestStartMs)) {
+      return [key, attributeCliCall({ ...call, requestStartMs: matched.requestStartMs, requestEndMs: matched.requestEndMs })];
+    }
+    return [key, attributeCliCall(call)];
+  });
+  for (let i = 0; i < recentRequests.length; i++) {
+    // The transcript identity is also used by the matching sets below.
+    const request = recentRequests[i];
+    if (request.source === 'cli' && !matchedTranscriptReqs.has(request)) Object.assign(request, attributeCliCall(request));
+  }
   const mergedCalls = finalCallsEntries.map(([, c]) => c);
 
   const resolveLedgerCallDate = (ledgerKey, c) => {
@@ -11148,6 +11322,7 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
     });
   }
 
+  let requestHistoryTotal = 0;
   const recentRequestLogs = (() => {
     const modelConfigs = Array.isArray(livePlanStatus?.cascadeModelConfigs) ? livePlanStatus.cascadeModelConfigs : [];
     const byKey = new Map();
@@ -11194,14 +11369,25 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
       if (matchedTranscriptReqs.has(r)) continue;
       ingest(r);
     }
-    const sorted = Array.from(byKey.values()).sort((a, b) => {
+    const requestFilter = options.requestHistory;
+    const rows = Array.from(byKey.values());
+    const filtered = requestFilter ? rows.filter(({ c }) => {
+      const source = c.source || 'desktop';
+      if (requestFilter.source !== 'all' && requestFilter.source !== source) return false;
+      const scope = c.accountScopeKey || 'unattributed';
+      return requestFilter.account === 'all' || requestFilter.account === scope;
+    }) : rows;
+    requestHistoryTotal = filtered.length;
+    const sorted = filtered.sort((a, b) => {
       if (b.ts !== a.ts) return b.ts - a.ts;
       const sa = Number.isInteger(a.c.stepIndex) ? a.c.stepIndex : -1;
       const sb = Number.isInteger(b.c.stepIndex) ? b.c.stepIndex : -1;
       if (sb !== sa) return sb - sa;
       return String(b.c.callId || '').localeCompare(String(a.c.callId || ''));
     });
-    return sorted.slice(0, 300).map(({ c, ts, inp, cache, outp, tot }) => {
+    const offset = requestFilter?.offset || 0;
+    const limit = requestFilter?.limit || 300;
+    return sorted.slice(offset, offset + limit).map(({ c, ts, inp, cache, outp, tot }) => {
       const ttftSec = (c.ttftSec != null && Number.isFinite(Number(c.ttftSec)) && Number(c.ttftSec) >= 0)
         ? Number(Number(c.ttftSec).toFixed(4))
         : null;
@@ -11291,6 +11477,7 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
         modelLabel: c.modelLabel || null,
         effort: c.effort || null,
         accountScopeKey: isValidAccountScopeKey(c.accountScopeKey) ? c.accountScopeKey : null,
+        ...(cliAccountEmails[c.accountScopeKey] ? { accountEmail: cliAccountEmails[c.accountScopeKey] } : {}),
         accountAttributionConfidence: c.accountAttributionConfidence || null,
         inputTokens: inp,
         cacheReadTokens: cache,
@@ -11791,6 +11978,7 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
     accountScopeVerified: Boolean(!livePlanStatusFromArchive && livePlanStatus?.email),
     currentAccountEmail: currentAccountKey || null,
     usageByAccount: accountUsageBreakdown.byAccount,
+    cliAccountEmails,
     unattributedUsage: accountUsageBreakdown.unattributed,
     usageOverviewReconciliation,
     attributionPolicy: {
@@ -11809,6 +11997,7 @@ async function collectTokenHistoryCoreAsync(options = {}, extraContext = {}) {
     recentModelUsage,
     speedRecords,
     recentRequestLogs,
+    ...(options.requestHistory ? { requestHistoryTotal } : {}),
     crossSessionInsights,
     dynamicPricingCatalog: getDynamicPricingCatalog(),
     cascadeModelConfigs: compactModelConfigs,
@@ -12071,8 +12260,15 @@ function computeTokenHistoryFastDiskSig(options = {}) {
       statOne(path.join(agDir, 'brain')),
       statOne(path.join(agDir, 'conversations')),
       statOne(path.join(agCliDir, 'pricing_ledger_v1.json')),
-      statOne(path.join(agCliDir, 'brain'))
+      statOne(path.join(agCliDir, 'brain')),
+      statOne(path.join(agCliDir, 'conversations'))
     ];
+    const cliHistoryDir = getCliAccountHistoryDir(options.stateDir);
+    try {
+      for (const name of origFsMethods.readdirSync(cliHistoryDir).sort()) {
+        if (name.endsWith('.jsonl')) parts.push(`${name}:${statOne(path.join(cliHistoryDir, name))}`);
+      }
+    } catch {}
     // 轻量 stat 扫描 brain 下各会话的 transcript.jsonl（仅 stat 元数据，零文件内容读取，确保任一会话追加写入均能立即穿透缓存）
     for (const rootDir of [agDir, agCliDir]) {
       const brainDir = path.join(rootDir, 'brain');
@@ -14530,6 +14726,7 @@ const LIVE_RUNTIME_FILES = [
   'meter-cli-monitor.js',
   'meter-cli-adapter.js',
   'meter-cli-companion.js',
+  'meter-cli-account-history.js',
   'meter-cli-ui.js',
   'meter-rehydrate.js',
   'meter-autoguard.js',

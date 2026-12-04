@@ -242,10 +242,10 @@ function getAppDataDir(options = {}) {
   return process.env.XDG_CONFIG_HOME || path.join(home, '.config');
 }
 
-function getStateDir() {
+function getStateDir({ create = true } = {}) {
   if (process.env.AG_METER_STATE_DIR) {
     const customDir = path.resolve(process.env.AG_METER_STATE_DIR);
-    fs.mkdirSync(customDir, { recursive: true });
+    if (create) fs.mkdirSync(customDir, { recursive: true });
     return customDir;
   }
   const home = os.homedir();
@@ -255,7 +255,7 @@ function getStateDir() {
       ? path.join(home, 'Library', 'Application Support')
       : (process.env.XDG_STATE_HOME || path.join(home, '.local', 'state'));
   const dir = path.join(base, 'AntigravityContextMeter');
-  fs.mkdirSync(dir, { recursive: true });
+  if (create) fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
 

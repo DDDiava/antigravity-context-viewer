@@ -13,6 +13,28 @@ const core = require('./meter-core');
 const launcher = require('./meter-cli-launcher');
 const cliMonitor = require('./meter-cli-monitor');
 const { registerMeterIpcHandlers } = require('./meter-main');
+const { loadCliAccountWindows } = require('./meter-cli-account-history');
+
+test('statusline records account observations from the official stdin JSON without an open Desktop', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-cli-account-statusline-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const stateDir = path.join(root, 'state');
+  const sessionId = '11111111-2222-4333-8444-555555555555';
+  const email = 'private-account@example.test';
+  for (const agent_state of ['working', 'idle']) {
+    const payload = { conversation_id: sessionId, agent_state, model: { id: 'gemini-4-neon' },
+      conversation_title: 'a'.repeat(20000), email };
+    const res = spawnSync(process.execPath, [path.join(__dirname, 'cli.js'), 'statusline', '--state-dir', stateDir,
+      '--ag-dir', path.join(root, 'app'), '--cli-dir', path.join(root, 'cli')], {
+      input: JSON.stringify(payload, null, 2), encoding: 'utf8', timeout: 5000, windowsHide: true
+    });
+    assert.equal(res.status, 0, res.error?.message || res.stderr);
+    assert.doesNotMatch(res.stdout, /private-account/);
+  }
+  assert.equal(loadCliAccountWindows(stateDir, sessionId)[0]?.email, email);
+  const journal = fs.readFileSync(path.join(stateDir, 'cli-account-history', `${sessionId}.jsonl`), 'utf8');
+  assert.doesNotMatch(journal, /conversation_title|gemini-4-neon/);
+});
 
 test('node cli.js usage 口径与面板 collectTokenHistoryAsync 严格对账且严格只读', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-elv58-usage-'));

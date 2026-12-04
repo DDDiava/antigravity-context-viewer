@@ -12,7 +12,7 @@ const http = require('http');
 const { spawn } = require('child_process');
 const { getStateDir } = require('./asar-engine');
 const core = require('./meter-core');
-const { scanCliSessions, getSessionDetail, maskSessionId, queryCliUsage, saveCliModelContextPreference, resolveCliModelContextBudget } = require('./meter-cli-monitor');
+const { scanCliSessions, getSessionDetail, maskSessionId, queryCliUsage, queryCliRequestHistory, saveCliModelContextPreference, resolveCliModelContextBudget } = require('./meter-cli-monitor');
 const { PROJECT_VERSION, DISPLAY_VERSION } = require('./modules-config');
 
 const DEFAULT_CLI_UI_PORT = 56780;
@@ -504,6 +504,14 @@ function renderDashboardHtml(initialData = {}) {
       width: auto;
       min-width: 140px;
     }
+    .request-history { margin-bottom: 28px; }
+    .request-history summary { cursor: pointer; font-weight: 600; margin-bottom: 12px; }
+    .request-history-table { overflow-x: auto; }
+    .request-history table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    .request-history th, .request-history td { text-align: left; padding: 9px; border-bottom: 1px solid var(--card-border); }
+    .request-history th { color: var(--text-muted); }
+    .request-history td:nth-child(n+5) { text-align: right; font-variant-numeric: tabular-nums; }
+    .request-history nav { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
     .modal-tab-bar {
       display: flex;
       flex-wrap: wrap;
@@ -624,6 +632,36 @@ function renderDashboardHtml(initialData = {}) {
       <div class="kpi-sub">共用同一权威账本</div>
     </div>
   </section>
+
+  <details id="request-history" class="request-history">
+    <summary>请求明细</summary>
+    <div class="filter-toolbar">
+      <label for="request-account-filter">账号</label>
+      <select class="form-select" id="request-account-filter">
+        <option value="all">全部账号</option>
+        <option value="unattributed">未归属</option>
+      </select>
+      <label for="request-source-filter">来源</label>
+      <select class="form-select" id="request-source-filter">
+        <option value="all">全部来源</option>
+        <option value="cli">CLI</option>
+        <option value="desktop">Desktop</option>
+        <option value="ide">IDE</option>
+      </select>
+      <button type="button" class="btn" id="request-history-refresh">刷新明细</button>
+      <span id="request-history-status" role="status"></span>
+    </div>
+    <div class="request-history-table">
+      <table aria-label="逐笔请求明细">
+        <thead><tr><th>时间</th><th>账号</th><th>来源</th><th>模型</th><th>输入</th><th>缓存读取</th><th>输出</th><th>总 Token</th><th>状态</th></tr></thead>
+        <tbody id="request-history-rows"></tbody>
+      </table>
+    </div>
+    <nav aria-label="请求明细分页">
+      <button type="button" class="btn" id="request-history-prev" disabled>上一页</button>
+      <button type="button" class="btn" id="request-history-next" disabled>下一页</button>
+    </nav>
+  </details>
 
   <div id="targeted-session-host"></div>
 
@@ -748,6 +786,67 @@ function renderDashboardHtml(initialData = {}) {
         return { ok: false, error: e.message };
       }
     }
+
+    const requestHistory = document.getElementById('request-history');
+    const requestAccount = document.getElementById('request-account-filter');
+    const requestSource = document.getElementById('request-source-filter');
+    const requestStatus = document.getElementById('request-history-status');
+    const requestRows = document.getElementById('request-history-rows');
+    const requestPrev = document.getElementById('request-history-prev');
+    const requestNext = document.getElementById('request-history-next');
+    let requestPage = 1;
+    let requestRead = 0;
+
+    async function loadRequestHistory(page) {
+      const read = ++requestRead;
+      const account = requestAccount.value;
+      const query = new URLSearchParams({ account, source: requestSource.value, page: String(page) });
+      requestStatus.textContent = '正在读取明细…';
+      requestRows.replaceChildren();
+      requestPrev.disabled = requestNext.disabled = true;
+      const data = await fetchApi('/api/requests?' + query);
+      if (read !== requestRead) return;
+      if (!data?.ok) {
+        requestStatus.textContent = data?.error || '读取明细失败';
+        return;
+      }
+
+      const known = new Map([['all', '全部账号'], ['unattributed', '未归属']]);
+      for (const entry of data.accounts) known.set(entry.key, entry.label);
+      if (!known.has(account)) known.set(account, requestAccount.selectedOptions[0]?.textContent || account);
+      requestAccount.replaceChildren(...Array.from(known, ([value, label]) => new Option(label, value)));
+      requestAccount.value = account;
+
+      const lastPage = Math.max(1, Math.ceil(data.total / data.limit));
+      if (page > lastPage) return loadRequestHistory(lastPage);
+      const fragment = document.createDocumentFragment();
+      const sourceLabels = { cli: 'CLI', desktop: 'Desktop', ide: 'IDE' };
+      const statusLabels = { success: '成功', failed: '失败', streaming: '进行中' };
+      for (const row of data.requests) {
+        const tr = document.createElement('tr');
+        const values = [new Date(row.timestamp).toLocaleString(), row.account || '未归属', sourceLabels[row.source] || row.source, row.model || '—',
+          row.inputTokens, row.cacheReadTokens, row.outputTokens, row.totalTokens, statusLabels[row.status] || '—'];
+        for (const value of values) {
+          const td = document.createElement('td');
+          td.textContent = typeof value === 'number' ? value.toLocaleString() : value;
+          tr.appendChild(td);
+        }
+        fragment.appendChild(tr);
+      }
+      requestRows.replaceChildren(fragment);
+      requestPage = data.page;
+      requestStatus.textContent = data.total ? '共 ' + data.total + ' 笔 · 第 ' + data.page + ' / ' + lastPage + ' 页' : '没有匹配的请求';
+      requestPrev.disabled = data.page <= 1;
+      requestNext.disabled = data.page >= lastPage;
+    }
+
+    requestHistory.addEventListener('toggle', () => {
+      if (requestHistory.open) loadRequestHistory(requestPage);
+    });
+    requestAccount.onchange = requestSource.onchange = () => loadRequestHistory(1);
+    document.getElementById('request-history-refresh').onclick = () => loadRequestHistory(requestPage);
+    requestPrev.onclick = () => loadRequestHistory(requestPage - 1);
+    requestNext.onclick = () => loadRequestHistory(requestPage + 1);
 
     let activeSessions = [];
     let currentTimelineData = null;
@@ -1483,6 +1582,31 @@ async function startCliUiServer(options = {}) {
           } catch (err) {
             res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(JSON.stringify({ ok: false, error: err.message }));
+          }
+          return;
+        }
+
+        if (pathname === '/api/requests' && req.method === 'GET') {
+          const host = req.headers.host;
+          if (![`127.0.0.1:${testPort}`, `localhost:${testPort}`].includes(host) || (reqOrigin && reqOrigin !== `http://${host}`)) {
+            res.writeHead(403);
+            res.end();
+            return;
+          }
+          try {
+            const data = await queryCliRequestHistory({
+              stateDir,
+              agDir: options.agDir,
+              agCliDir: options.agCliDir,
+              account: reqUrl.searchParams.get('account'),
+              source: reqUrl.searchParams.get('source'),
+              page: reqUrl.searchParams.get('page')
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+            res.end(JSON.stringify(data));
+          } catch (err) {
+            res.writeHead(err instanceof TypeError ? 400 : 500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: err instanceof TypeError ? err.message : '读取请求明细失败' }));
           }
           return;
         }

@@ -394,3 +394,22 @@ test('Issue #144 回归（临时夹具）: macOS 原生 Mach-O agy 二进制字�
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+test('account-history setup only changes statusLine and preserves an unrelated custom command', (t) => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-cli-history-config-'));
+  t.after(() => fs.rmSync(fixture, { force: true, recursive: true }));
+  const file = path.join(fixture, 'settings.json');
+  const { configureCliHistoryStatusLine } = require('./meter-cli-adapter');
+  fs.writeFileSync(file, JSON.stringify({ example: true }));
+  configureCliHistoryStatusLine({ settingsPath: file });
+  configureCliHistoryStatusLine({ settingsPath: file });
+  const updated = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(updated.example, true);
+  assert.equal(updated.statusLine.type, 'command');
+  assert.equal(updated.statusLine.enabled, true);
+  assert.match(updated.statusLine.command, /statusline/i);
+  assert.deepEqual(JSON.parse(fs.readFileSync(`${file}.bak`, 'utf8')), { example: true });
+  const other = JSON.stringify({ statusLine: { command: 'custom-status-tool' } });
+  fs.writeFileSync(file, other);
+  assert.throws(() => configureCliHistoryStatusLine({ settingsPath: file }), /已有自定义 statusLine/);
+  assert.equal(fs.readFileSync(file, 'utf8'), other);
+});

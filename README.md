@@ -116,6 +116,14 @@ node cli.js enhance-restore
 
 ---
 
+## 按账号查看 CLI 请求明细
+
+在本项目目录运行 `node cli.js configure-cli-history`，然后重新启动交互式 `agy`。配置使用官方 Status Line。它将会话 ID、登录邮箱和观察时间留在本机。安装命令遇到已有的其他自定义状态行会保留原配置，并提示你把本项目的 `statusline` 命令接到现有脚本中。
+
+运行 `node cli.js ui`，展开「请求明细」，按账号和 CLI / Desktop 来源筛选。仅用终端时，可以运行 `node cli.js usage --account <邮箱>` 看累计用量。
+
+请求归属使用同一会话里连续观察到的账号。旧请求、跨切号边界的请求和未被交互式状态行覆盖的 `agy -p` / ACP 请求，会在缺少账号依据时显示为「未归属」。
+
 ## 🧪 自动化测试 (Testing)
 
 ```bash

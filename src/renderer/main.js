@@ -54742,6 +54742,10 @@ speedPkSelection = speedPkSelection.filter(v => v !== id);
     for (const a of acctList) {
       knownMap.set(a.accountScopeKey, a.maskedEmail || a.email || a.accountScopeKey);
     }
+    const cliAccounts = payload?.cliAccountEmails || ANTIGRAVITY_TOKEN_DATA.rawPayload?.cliAccountEmails || {};
+    for (const [scopeK, email] of Object.entries(cliAccounts)) {
+      if (!knownMap.has(scopeK)) knownMap.set(scopeK, window.AGRequestsTable?.maskAccountEmail(email) || scopeK);
+    }
     for (const scopeK of Object.keys(usageMap)) {
       if (!knownMap.has(scopeK)) knownMap.set(scopeK, scopeK);
     }

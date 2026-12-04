@@ -2622,7 +2622,7 @@ const CLI_KNOWN_COMMANDS = new Set([
   'modules', 'chinese:enable', 'chinese:disable',
   'proxy:enable', 'proxy:disable', 'proxy:set', 'proxy:test', 'proxy:launch', 'proxy:launcher',
   'usage', 'monitor', 'launch-cli', 'context-set', 'context-status',
-  'ui', 'dashboard', 'statusline',
+  'ui', 'dashboard', 'statusline', 'configure-cli-history',
   'status', 'check'
 ]);
 
@@ -2632,6 +2632,7 @@ function printUsage() {
   console.log(`用法:
   node cli.js ui [--port <port>] [--no-open]   启动独立本地可视化看板 (仅监听 127.0.0.1，脱离桌面端独立运行)
   node cli.js statusline                      输出供终端状态行 (agy statusLine) 渲染的紧凑指标单行
+  node cli.js configure-cli-history          使用官方 CLI 状态行采集账号归属
   node cli.js install-cli                     适配终端直接敲 agy 即常驻显示本会话上下文 (保留代理、参数与退出码)
   node cli.js restore-cli                     无损还原 agy 启动脚本与 settings.json 状态行
   node cli.js status-cli                      查看 agy 启动链路与终端常驻监控状态
@@ -3726,6 +3727,10 @@ async function main() {
       console.log('   可脱离 Antigravity 桌面端独立运行，实时监控并发多 CLI 会话. 按 Ctrl+C 退出.');
       await new Promise(() => {});
     }
+  } else if (cmd === 'configure-cli-history') {
+    const { configureCliHistoryStatusLine } = require('./meter-cli-adapter');
+    const settingsPath = configureCliHistoryStatusLine();
+    console.log(`已配置 CLI 账号历史采集。请重新启动交互式 agy。设置文件: ${settingsPath}`);
   } else if (cmd === 'statusline') {
     const { scanCliSessions, formatCliStatusLine, resolveCliModelContextBudget } = require('./meter-cli-monitor');
     const { getProcessSessionBinding, recordProcessSessionBinding } = require('./meter-cli-companion');
@@ -3747,13 +3752,14 @@ async function main() {
           const timer = setTimeout(() => {
             try { process.stdin.pause(); } catch {}
             resolve(chunks);
-          }, 80);
+          }, 250);
           process.stdin.setEncoding('utf8');
           process.stdin.on('data', chunk => {
             chunks += chunk;
-            if (chunks.includes('}') || chunks.length > 4096) {
+            if (chunks.length > 512 * 1024) {
               clearTimeout(timer);
-              resolve(chunks);
+              process.stdin.pause();
+              resolve('');
             }
           });
           process.stdin.on('end', () => {
@@ -3768,6 +3774,8 @@ async function main() {
         });
         if (stdinBuf && stdinBuf.trim().startsWith('{')) {
           const parsed = JSON.parse(stdinBuf.trim());
+          const { recordCliAccountObservation } = require('./meter-cli-account-history');
+          try { recordCliAccountObservation(parsed, { stateDir: stateDirArg }); } catch {}
           stdinSessionId = parsed.session_id || parsed.sessionId || parsed.conversation_id || null;
           stdinCwd = parsed.cwd || parsed.workspace?.current_dir || parsed.workspace?.project_dir || null;
           if (typeof parsed.model === 'string') {

@@ -43,7 +43,7 @@ function getLocalDateKeys(now = new Date(), daysCount = 7) {
 function resolveAccountEmailMap(stateDir = null) {
   const map = new Map();
   try {
-    const dir = stateDir || getStateDir();
+    const dir = stateDir || getStateDir({ create: false });
     const acctPath = path.join(dir, 'accounts_v1.json');
     if (!fs.existsSync(acctPath)) return map;
     const raw = JSON.parse(fs.readFileSync(acctPath, 'utf8'));
@@ -190,6 +190,7 @@ async function queryCliUsage(options = {}) {
   });
 
   const emailMap = resolveAccountEmailMap(options.stateDir);
+  for (const [scope, email] of Object.entries(history.cliAccountEmails || {})) emailMap.set(scope, email);
   if (history?.accountScopeKey && history?.currentAccountEmail) {
     emailMap.set(history.accountScopeKey, history.currentAccountEmail);
   }
@@ -342,6 +343,55 @@ async function queryCliUsage(options = {}) {
     accounts: accountsSummary,
     unattributedTokens: history.unattributedUsage?.totalTokens || 0,
     sources: history.sources || null
+  };
+}
+
+async function queryCliRequestHistory(options = {}) {
+  const account = String(options.account || 'all').trim().toLowerCase();
+  if (account !== 'all' && account !== 'unattributed' && !/^acct_[a-f0-9]{16}$/.test(account)) {
+    throw new TypeError('无效的账号筛选值');
+  }
+  const source = options.source || 'all';
+  if (!['all', 'cli', 'desktop', 'ide'].includes(source)) throw new TypeError('无效的来源筛选值');
+  const page = Number(options.page ?? 1);
+  const limit = Number(options.limit ?? 50);
+  if (!Number.isSafeInteger(page) || page < 1 || !Number.isInteger(limit) || limit < 1 || limit > 100 ||
+      !Number.isSafeInteger((page - 1) * limit)) throw new TypeError('无效的分页参数');
+
+  const history = await collector.collectTokenHistoryAsync({
+    agDir: options.agDir,
+    agCliDir: options.agCliDir,
+    stateDir: options.stateDir,
+    wslRoots: options.wslRoots,
+    includeWsl: options.includeWsl,
+    userStatus: null,
+    readOnly: true,
+    force: true,
+    requestHistory: { account, source, offset: (page - 1) * limit, limit }
+  });
+  const emails = resolveAccountEmailMap(options.stateDir);
+  for (const [scope, email] of Object.entries(history.cliAccountEmails || {})) emails.set(scope, email);
+  for (const scope of Object.keys(history.usageByAccount || {})) {
+    if (!emails.has(scope)) emails.set(scope, null);
+  }
+  return {
+    ok: true,
+    page,
+    limit,
+    total: history.requestHistoryTotal,
+    accounts: [...emails].map(([key, email]) => ({ key, label: email || key })),
+    requests: history.recentRequestLogs.map(row => ({
+      timestamp: row.timestamp,
+      source: row.source,
+      accountScopeKey: row.accountScopeKey,
+      account: emails.get(row.accountScopeKey) || row.accountScopeKey,
+      model: row.modelLabel || row.model || row.modelExactId || '',
+      inputTokens: row.inputTokens,
+      cacheReadTokens: row.cacheReadTokens,
+      outputTokens: row.outputTokens,
+      totalTokens: row.totalTokens,
+      status: row.outcomeStatus
+    }))
   };
 }
 
@@ -1565,6 +1615,7 @@ function formatCliStatusLine(session, options = {}) {
 
 module.exports = {
   queryCliUsage,
+  queryCliRequestHistory,
   formatCliUsageText,
   scanCliSessions,
   getSessionDetail,

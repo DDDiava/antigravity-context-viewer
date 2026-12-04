@@ -37,6 +37,7 @@ const COMMON_FILES = [
   'meter-cli-monitor.js',
   'meter-cli-adapter.js',
   'meter-cli-companion.js',
+  'meter-cli-account-history.js',
   'meter-cli-ui.js',
   'meter-context-unlock.js',
   'meter-enhance.js',

@@ -6,13 +6,120 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { startCliUiServer, getCliUiLockFilePath, getCliSessionTimeline } = require('./meter-cli-ui');
-const { scanCliSessions, formatCliStatusLine, getSessionDetail, queryCliUsage } = require('./meter-cli-monitor');
-const { collectSessionTimelineAsync } = require('./meter-collector');
+let DatabaseSync;
+try { ({ DatabaseSync } = require('node:sqlite')); } catch {}
+const { compileFunction } = require('node:vm');
+const { startCliUiServer, getCliUiLockFilePath, getCliSessionTimeline, renderDashboardHtml } = require('./meter-cli-ui');
+const { scanCliSessions, formatCliStatusLine, getSessionDetail, queryCliUsage, queryCliRequestHistory } = require('./meter-cli-monitor');
+const { buildAccountScopeKey, collectSessionTimelineAsync } = require('./meter-collector');
+const { recordCliAccountObservation } = require('./meter-cli-account-history');
 
 function makeTempDir(prefix = 'acm-cli-ui-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
+
+test('standalone requests join CLI account observations to SQLite generations across a switch', { skip: !DatabaseSync }, async (t) => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const stateDir = path.join(root, 'state');
+  const agDir = path.join(root, 'desktop');
+  const agCliDir = path.join(root, 'cli');
+  const cliId = '11111111-1111-4111-8111-111111111111';
+  const desktopId = '22222222-2222-4222-8222-222222222222';
+  const secondCliId = '33333333-3333-4333-8333-333333333333';
+  const five = 'personal@example.test';
+  const twenty = 'shared@example.test';
+  const fiveKey = buildAccountScopeKey(five);
+  const twentyKey = buildAccountScopeKey(twenty);
+  const base = Math.floor((Date.now() - 60000) / 1000) * 1000;
+  const at = seconds => base + seconds * 1000;
+  const sample = (email, seconds, agent_state, session_id = cliId) =>
+    recordCliAccountObservation({ session_id, email, agent_state }, { stateDir, now: at(seconds) });
+
+  sample(twenty, 3, 'working');
+  sample(five, 4, 'working', secondCliId);
+  sample(twenty, 6, 'idle');
+  sample(twenty, 8, 'authenticating');
+  sample(five, 10, 'working');
+  sample(five, 13, 'idle');
+  sample(five, 16, 'idle', secondCliId);
+  // An incomplete last append is ignored.
+  fs.appendFileSync(path.join(stateDir, 'cli-account-history', `${cliId}.jsonl`), '{"at":');
+
+  function varint(number) {
+    const bytes = [];
+    while (number >= 128) {
+      bytes.push((number % 128) + 128);
+      number = Math.floor(number / 128);
+    }
+    bytes.push(number);
+    return Buffer.from(bytes);
+  }
+  const integer = (field, value) => Buffer.concat([varint(field * 8), varint(value)]);
+  const bytes = (field, value) => Buffer.concat([varint(field * 8 + 2), varint(value.length), value]);
+  const message = (...fields) => Buffer.concat(fields);
+  const timestamp = seconds => integer(1, at(seconds) / 1000);
+  const makeDatabase = (dir, id, rows) => {
+    const convDir = path.join(dir, 'conversations');
+    fs.mkdirSync(convDir, { recursive: true });
+    const file = path.join(convDir, `${id}.db`);
+    const db = new DatabaseSync(file);
+    try {
+      db.exec('CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB)');
+      for (const [step, start, end] of rows) {
+        const usage = message(integer(2, step * 10), integer(3, 5), bytes(7, Buffer.from(`${id}-${step}`)));
+        const chat = message(bytes(4, usage), bytes(19, Buffer.from('gemini-4-neon')));
+        db.prepare('INSERT INTO gen_metadata VALUES (?, ?)').run(step, message(bytes(1, chat), integer(2, step)));
+        db.prepare('INSERT INTO steps VALUES (?, ?)').run(step, message(bytes(1, timestamp(start)), bytes(7, timestamp(end))));
+      }
+    } finally {
+      db.close();
+    }
+    return file;
+  };
+  const dbFile = makeDatabase(agCliDir, cliId, [[1, 1, 2], [2, 4, 5], [3, 7, 11], [4, 11, 12]]);
+  makeDatabase(agCliDir, secondCliId, [[5, 5, 6]]);
+  // A transcript copy of a SQLite request must still appear once.
+  const logs = path.join(agCliDir, 'brain', cliId, '.system_generated', 'logs');
+  fs.mkdirSync(logs, { recursive: true });
+  fs.writeFileSync(path.join(logs, 'transcript.jsonl'), JSON.stringify({
+    responseId: `${cliId}-2`, step_index: 2, model: 'gemini-4-neon', created_at: new Date(at(4)).toISOString(), input_tokens: 20, output_tokens: 5
+  }) + '\n');
+
+  fs.mkdirSync(agDir, { recursive: true });
+  const ledger = path.join(agDir, 'pricing_ledger_v1.json');
+  fs.writeFileSync(ledger, JSON.stringify({ version: 1, calls: {
+    desktop: { callId: 'desktop', cascadeId: desktopId, source: 'desktop', model: 'gemini-4-neon', timestamp: at(4),
+      inputTokens: 70, outputTokens: 5, accountScopeKey: fiveKey, accountAttributionConfidence: 'explicit_account_email' },
+    [`${cliId}-1`]: { callId: `${cliId}-1`, cascadeId: cliId, source: 'cli', model: 'gemini-4-neon', timestamp: at(1),
+      inputTokens: 10, outputTokens: 5, accountScopeKey: fiveKey, accountAttributionConfidence: 'session_window_verified' }
+  } }));
+  const settings = path.join(stateDir, 'accounts_v1.json');
+  fs.writeFileSync(settings, JSON.stringify({ accountSessions: [{ email: five, accountScopeKey: fiveKey, startAtMs: base, endAtMs: at(20) }] }));
+  const filesBefore = [dbFile, ledger, settings].map(name => fs.readFileSync(name));
+  const dirs = { stateDir, agDir, agCliDir, includeWsl: false };
+  const old = await queryCliRequestHistory({ ...dirs, account: 'unattributed', source: 'cli' });
+  assert.deepEqual(old.requests.map(row => row.inputTokens), [30, 10]);
+  const shared = await queryCliRequestHistory({ ...dirs, account: twentyKey, source: 'cli' });
+  assert.deepEqual(shared.requests.map(row => [row.account, row.inputTokens]), [[twenty, 20]]);
+  const personal1 = await queryCliRequestHistory({ ...dirs, account: fiveKey, limit: 1 });
+  assert.equal(personal1.total, 3);
+  assert.deepEqual(personal1.requests.map(row => row.inputTokens), [40]);
+  const personal2 = await queryCliRequestHistory({ ...dirs, account: fiveKey, limit: 1, page: 2 });
+  assert.deepEqual(personal2.requests.map(row => row.inputTokens), [50]);
+  const desktop = await queryCliRequestHistory({ ...dirs, account: fiveKey, source: 'desktop' });
+  assert.deepEqual(desktop.requests.map(row => row.inputTokens), [70]);
+  assert.deepEqual([dbFile, ledger, settings].map(name => fs.readFileSync(name)), filesBefore);
+
+  const dash = await startCliUiServer({ ...dirs, port: 58739, open: false });
+  t.after(() => dash.close());
+  const response = await fetch(`${dash.baseUrl}/api/requests?account=${twentyKey}&source=cli`);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).total, 1);
+  assert.equal((await fetch(`${dash.baseUrl}/api/requests?page=-1`)).status, 400);
+  assert.equal((await fetch(`${dash.baseUrl}/api/requests`, { headers: { Origin: 'http://localhost:1234' } })).status, 403);
+  assert.doesNotThrow(() => compileFunction(renderDashboardHtml().match(/<script>([\s\S]*?)<\/script>/)[1]));
+});
 
 test('CLI session detail matches agy totals and keeps cache reads separate from usage totals', async (t) => {
   const root = makeTempDir();

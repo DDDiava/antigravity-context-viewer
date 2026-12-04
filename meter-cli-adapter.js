@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { safeWriteJsonSync } = require('./meter-storage');
 
 function resolveAgyLaunchChain(options = {}) {
   const customChain = options.launchChain;
@@ -277,6 +278,38 @@ function buildCompatibleStatusLineCommand(cliJsPath, options = {}) {
   } catch {}
 
   return `cmd.exe /c node "${normPath}" statusline`;
+}
+
+function configureCliHistoryStatusLine(options = {}) {
+  const settingsPath = options.settingsPath || getCliSettingsPath(options);
+  let settings;
+  try {
+    settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    settings = {};
+  }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    throw new Error('settings.json 顶层必须是 JSON 对象');
+  }
+
+  const cliPath = path.join(__dirname, 'cli.js');
+  const safePosixPath = /^[\w./-]+$/.test(cliPath);
+  const command = process.platform === 'win32' || safePosixPath
+    ? buildCompatibleStatusLineCommand(cliPath, options)
+    : `node '${cliPath.replace(/'/g, "'\\''")}' statusline`;
+  const current = settings.statusLine;
+  if (current && current.command !== command) {
+    throw new Error('已有自定义 statusLine，请将本项目的 statusline 命令接入现有脚本后重启 agy');
+  }
+  if (fs.existsSync(settingsPath)) {
+    try { fs.copyFileSync(settingsPath, `${settingsPath}.bak`, fs.constants.COPYFILE_EXCL); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+  }
+  settings.statusLine = { ...current, command, type: 'command', enabled: true, stack_with_default: true };
+  const result = safeWriteJsonSync(settingsPath, settings);
+  if (!result.ok) throw new Error(result.error);
+  return settingsPath;
 }
 
 /**
@@ -632,6 +665,7 @@ function statusCliAdapter(options = {}) {
 module.exports = {
   getShortPath,
   buildCompatibleStatusLineCommand,
+  configureCliHistoryStatusLine,
   resolveAgyLaunchChain,
   getCliSettingsPath,
   isScriptAdapted,

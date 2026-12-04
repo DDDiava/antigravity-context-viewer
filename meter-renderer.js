@@ -155476,6 +155476,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = AGStatusPi
     for (const a of acctList) {
       knownMap.set(a.accountScopeKey, a.maskedEmail || a.email || a.accountScopeKey);
     }
+    const cliAccounts = payload?.cliAccountEmails || ANTIGRAVITY_TOKEN_DATA.rawPayload?.cliAccountEmails || {};
+    for (const [scopeK, email] of Object.entries(cliAccounts)) {
+      if (!knownMap.has(scopeK)) knownMap.set(scopeK, window.AGRequestsTable?.maskAccountEmail(email) || scopeK);
+    }
     for (const scopeK of Object.keys(usageMap)) {
       if (!knownMap.has(scopeK)) knownMap.set(scopeK, scopeK);
     }
@@ -157523,7 +157527,7 @@ if (typeof dismissNextPromptSuggestion === 'function') dismissNextPromptSuggesti
   }
 
   globalThis.__AGContextMeter = {
-    buildId: '3c2693a6405348d9',
+    buildId: 'd5c6c09fd3c17e48',
     version: METER_RENDERER_VERSION,
     runWithFeedback,
     showFeedbackToast,

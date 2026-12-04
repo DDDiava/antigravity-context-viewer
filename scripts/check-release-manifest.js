@@ -15,6 +15,7 @@ const collector = fs.readFileSync(path.join(root, 'meter-collector.js'), 'utf8')
 const liveRuntime = files(collector, /const LIVE_RUNTIME_FILES = \[([\s\S]*?)\];/);
 const mandatoryRuntimeModules = [
   'meter-cli-monitor.js',
+  'meter-cli-account-history.js',
   'meter-cli-launcher.js',
   'meter-context-unlock.js',
   'meter-renderer.js',
