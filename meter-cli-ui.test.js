@@ -118,9 +118,22 @@ test('standalone requests join CLI account observations to SQLite generations ac
   const response = await fetch(`${dash.baseUrl}/api/requests?account=${twentyKey}&source=cli`);
   assert.equal(response.status, 200);
   assert.equal((await response.json()).total, 1);
+  const overview = await (await fetch(`${dash.baseUrl}/api/usage?account=${twentyKey}&period=all`)).json();
+  assert.equal(overview.ok, true);
+  assert.equal(overview.account, twentyKey);
+  assert.equal(overview.totals.totalTokens, 25);
+  const allOverview = await (await fetch(`${dash.baseUrl}/api/usage?account=all&period=all`)).json();
+  assert.equal(allOverview.ok, true);
+  assert.equal(allOverview.account, 'all');
   assert.equal((await fetch(`${dash.baseUrl}/api/requests?page=-1`)).status, 400);
   assert.equal((await fetch(`${dash.baseUrl}/api/requests`, { headers: { Origin: 'http://localhost:1234' } })).status, 403);
   assert.doesNotThrow(() => compileFunction(renderDashboardHtml().match(/<script>([\s\S]*?)<\/script>/)[1]));
+  const html = renderDashboardHtml();
+  assert.match(html, /data-view="overview"/);
+  assert.match(html, /data-view="requests"/);
+  assert.match(html, /data-view="sessions"/);
+  assert.match(html, /id="model-rows"/);
+  assert.doesNotMatch(html, /<details id="request-history"/);
 
   // Previously persisted fallback and response IDs must reconcile on read as well.
   const saved = JSON.parse(fs.readFileSync(ledger, 'utf8'));
@@ -378,7 +391,16 @@ test('Step 7.2: CORS 收窄仅放行本机环回 Origin，同目录双 CLI 并�
       }
     }), 'utf8');
 
-    srv = await startCliUiServer({ port: 57895, noOpen: true, stateDir, agCliDir, agDir });
+    // Fixed high ports can fall inside Windows' excluded port ranges.
+    const availablePort = await new Promise((resolve, reject) => {
+      const probe = http.createServer();
+      probe.once('error', reject);
+      probe.listen(0, '127.0.0.1', () => {
+        const port = probe.address().port;
+        probe.close(error => error ? reject(error) : resolve(port));
+      });
+    });
+    srv = await startCliUiServer({ port: availablePort, noOpen: true, stateDir, agCliDir, agDir });
 
     const evilRes = await reqJson(srv.port, '/api/status', { Origin: 'https://evil.example' });
     assert.equal(evilRes.headers['access-control-allow-origin'], undefined, '非本机 Origin 不得返回 CORS 放行头');

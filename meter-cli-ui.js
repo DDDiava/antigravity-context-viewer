@@ -79,596 +79,182 @@ function renderDashboardHtml(initialData = {}) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Antigravity CLI Dashboard · ${dv}</title>
+  <link rel="icon" href="data:,">
   <style>
+      .pt-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}.pt-stack{display:flex;flex-direction:column;gap:16px}
+      .pt-tabs{box-sizing:border-box;display:inline-flex;align-items:center;min-height:32px;border:1px solid var(--border);border-radius:9999px;padding:2px;gap:2px;user-select:none;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;background:color-mix(in oklab,var(--secondary) 20%,transparent);--pt-tab-active-bg:var(--secondary);--pt-tab-active-shadow:none;--pt-tab-radius:9999px}
+      .pt-tabs::-webkit-scrollbar{display:none}
+      .pt-tab{flex:none;display:inline-flex;align-items:center;justify-content:center;min-height:26px;padding:0 10px;white-space:nowrap;border-radius:9999px;border:0;background:transparent;color:var(--secondary-foreground);cursor:pointer;font:inherit;font-size:13px;font-weight:var(--agy-fw-normal,400);line-height:1.25;outline:none;transition:background-color var(--pt-motion-fast,120ms) ease,color var(--pt-motion-fast,120ms) ease}
+      .pt-tab:not([aria-current=page]):hover{background:color-mix(in srgb,var(--foreground) 5%,transparent);color:var(--foreground)}
+      .pt-tab[aria-current=page],.pt-qp-tab[aria-current=page]{background:var(--pt-tab-active-bg);color:var(--foreground);box-shadow:var(--pt-tab-active-shadow)}
+      .pt-card{border:1px solid var(--border);border-radius:12px;background:var(--card);overflow:hidden;min-width:0}.pt-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px 10px;flex-wrap:wrap}.pt-card-head h2{font-size:14px;font-weight:var(--agy-fw-medium,500);line-height:1.35;margin:0}
+      .pt-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.pt-table-wrap{overflow:auto;max-width:100%}.pt-table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;font-variant-numeric:tabular-nums}.pt-table th{font-size:12px;color:var(--muted-foreground);font-weight:var(--agy-fw-normal,400);white-space:nowrap}.pt-table th,.pt-table td{padding:9px 11px;border-bottom:1px solid var(--border);vertical-align:middle}.pt-table tr:last-child td{border-bottom:0}.pt-status{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.pt-status[data-state=success]{color:var(--pt-success-text)}.pt-status[data-state=error]{color:var(--pt-error-text)}.pt-status-dot{width:6px;height:6px;flex:none;border-radius:50%;background:var(--muted-foreground)}.pt-status[data-state=success] .pt-status-dot{background:var(--success)}.pt-status[data-state=error] .pt-status-dot{background:var(--error)}.pt-requests{table-layout:fixed;min-width:840px}.pt-requests .pt-date{white-space:nowrap;font-size:12px;overflow:hidden;text-overflow:ellipsis}.pt-table .numeric{text-align:right;white-space:nowrap}
+      .pt-donut-total{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:3px;pointer-events:none}
+      .pt-donut-total strong{font-size:clamp(12px,13cqi,22px);line-height:1.2;font-weight:var(--agy-fw-medium,500);letter-spacing:-.025em;font-variant-numeric:tabular-nums;max-width:68%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:auto}
+      .pt-donut-total .pt-muted{font-size:clamp(10px,7cqi,12px);line-height:1.25}
+      .pt-donut-dot{width:7px;height:7px;border-radius:50%;background:var(--pt-chart);flex:none}
+
+    /* Adapted from Agy Powertools native-panels.js, MIT, WhiteBr1ck and contributors.
+       Full upstream license is retained in THIRD_PARTY_NOTICES.md. */
     :root {
-      --bg: #0b0f19;
-      --card-bg: rgba(22, 27, 46, 0.75);
-      --card-border: rgba(255, 255, 255, 0.08);
-      --text: #e2e8f0;
-      --text-muted: #94a3b8;
-      --primary: #38bdf8;
-      --primary-glow: rgba(56, 189, 248, 0.25);
-      --success: #34d399;
-      --warning: #fbbf24;
-      --danger: #f87171;
-      --accent: #818cf8;
-      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
-    @media (prefers-color-scheme: light) {
-      :root[data-theme="auto"] {
-        --bg: #f8fafc;
-        --card-bg: rgba(255, 255, 255, 0.9);
-        --card-border: rgba(0, 0, 0, 0.08);
-        --text: #0f172a;
-        --text-muted: #64748b;
-        --primary: #0284c7;
-        --primary-glow: rgba(2, 132, 199, 0.2);
-        --card-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05);
-      }
-    }
-    :root[data-theme="light"] {
-      --bg: #f8fafc;
-      --card-bg: rgba(255, 255, 255, 0.9);
-      --card-border: rgba(0, 0, 0, 0.08);
-      --text: #0f172a;
-      --text-muted: #64748b;
-      --primary: #0284c7;
-      --primary-glow: rgba(2, 132, 199, 0.2);
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      padding: 24px;
-      line-height: 1.5;
-    }
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 24px;
-      padding-bottom: 16px;
-      border-bottom: 1px solid var(--card-border);
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .brand-icon {
-      width: 32px;
-      height: 32px;
-      border-radius: 8px;
-      background: linear-gradient(135deg, #0284c7, #818cf8);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: bold;
-      color: #fff;
-      font-size: 16px;
-    }
-    .brand-title {
-      font-size: 20px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-    .brand-badge {
-      font-size: 12px;
-      padding: 2px 8px;
-      border-radius: 12px;
-      background: rgba(56, 189, 248, 0.15);
-      color: var(--primary);
-      font-weight: 600;
-      border: 1px solid rgba(56, 189, 248, 0.3);
-    }
-    .controls {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .btn {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      color: var(--text);
-      padding: 6px 14px;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: all 0.15s ease;
-    }
-    .btn:hover {
-      border-color: var(--primary);
-      color: var(--primary);
-    }
-    .btn-primary {
-      background: var(--primary);
-      color: #fff;
-      border-color: var(--primary);
-    }
-    .btn-primary:hover {
-      opacity: 0.9;
-      color: #fff;
-    }
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 16px;
-      margin-bottom: 28px;
-    }
-    .kpi-card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: 12px;
-      padding: 16px 20px;
-      backdrop-filter: blur(12px);
-    }
-    .kpi-label {
-      font-size: 13px;
-      color: var(--text-muted);
-      margin-bottom: 6px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .kpi-value {
-      font-size: 26px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-    .kpi-sub {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-    .section-title {
-      font-size: 16px;
-      font-weight: 600;
-      margin-bottom: 16px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .session-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-      gap: 20px;
-      margin-bottom: 32px;
-    }
-    .session-card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: 14px;
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      backdrop-filter: blur(16px);
-      transition: transform 0.15s ease, border-color 0.15s ease;
-      position: relative;
-      overflow: hidden;
-    }
-    .session-card:hover {
-      border-color: rgba(56, 189, 248, 0.4);
-      transform: translateY(-2px);
-    }
-    .session-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-    }
-    .session-title-group {
-      min-width: 0;
-      flex: 1;
-    }
-    .session-workspace {
-      font-size: 16px;
-      font-weight: 600;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .session-id {
-      font-size: 12px;
-      color: var(--text-muted);
-      font-family: monospace;
-      margin-top: 2px;
-    }
-    .status-pill {
-      font-size: 11px;
-      padding: 2px 8px;
-      border-radius: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-    .status-active { background: rgba(52, 211, 153, 0.15); color: var(--success); border: 1px solid rgba(52, 211, 153, 0.3); }
-    .status-idle { background: rgba(251, 191, 36, 0.15); color: var(--warning); border: 1px solid rgba(251, 191, 36, 0.3); }
-    .status-stale { background: rgba(148, 163, 184, 0.15); color: var(--text-muted); border: 1px solid rgba(148, 163, 184, 0.3); }
-    .status-started { background: rgba(56, 189, 248, 0.15); color: var(--primary); border: 1px solid rgba(56, 189, 248, 0.3); }
-    .model-badge {
-      display: inline-block;
-      font-size: 12px;
-      padding: 3px 10px;
-      border-radius: 6px;
-      background: rgba(129, 140, 248, 0.15);
-      color: var(--accent);
-      font-weight: 500;
-      border: 1px solid rgba(129, 140, 248, 0.25);
-    }
-    .context-meter-box {
-      background: rgba(0, 0, 0, 0.2);
-      border: 1px solid var(--card-border);
-      border-radius: 10px;
-      padding: 14px;
-    }
-    .context-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 8px;
-    }
-    .context-title {
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--text-muted);
-    }
-    .context-percent {
-      font-size: 20px;
-      font-weight: 700;
-      color: var(--primary);
-    }
-    .progress-bar-bg {
-      height: 8px;
-      background: rgba(255, 255, 255, 0.06);
-      border-radius: 4px;
-      overflow: hidden;
-      margin-bottom: 8px;
-    }
-    .progress-bar-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #38bdf8, #818cf8);
-      border-radius: 4px;
-      transition: width 0.3s ease;
-    }
-    .context-stats-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-    .secondary-metrics {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      font-size: 13px;
-    }
-    .metric-pill {
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      padding: 8px 12px;
-    }
-    .metric-pill-label {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-bottom: 2px;
-    }
-    .metric-pill-val {
-      font-weight: 600;
-    }
-    .session-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 4px;
-      padding-top: 12px;
-      border-top: 1px solid var(--card-border);
-    }
-    .time-hint {
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-    .empty-state {
-      text-align: center;
-      padding: 60px 20px;
-      color: var(--text-muted);
-      border: 1px dashed var(--card-border);
-      border-radius: 16px;
-      margin: 20px 0;
-    }
-    .modal-overlay {
-      position: fixed;
-      top: 0; left: 0; right: 0; bottom: 0;
-      background: rgba(0, 0, 0, 0.7);
-      backdrop-filter: blur(8px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.2s ease;
-    }
-    .modal-overlay.open {
-      opacity: 1;
-      pointer-events: auto;
-    }
-    .modal-card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: 16px;
-      width: 90%;
-      max-width: 500px;
-      padding: 24px;
-      box-shadow: 0 20px 40px rgba(0,0,0,0.5);
-    }
-    .modal-title {
-      font-size: 18px;
-      font-weight: 700;
-      margin-bottom: 16px;
-    }
-    .form-group {
-      margin-bottom: 16px;
-    }
-    .form-label {
-      display: block;
-      font-size: 13px;
-      color: var(--text-muted);
-      margin-bottom: 6px;
-    }
-    .form-input, .form-select {
-      width: 100%;
-      background: rgba(0, 0, 0, 0.25);
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      padding: 8px 12px;
-      color: var(--text);
-      font-size: 14px;
-      outline: none;
-    }
-    .form-input:focus, .form-select:focus {
-      border-color: var(--primary);
-    }
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 10px;
-      margin-top: 20px;
-    }
-    .timeline-modal-card {
-      max-width: 720px;
-      max-height: 82vh;
-      display: flex;
-      flex-direction: column;
-    }
-    .timeline-body {
-      overflow-y: auto;
-      max-height: 58vh;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding-right: 4px;
-    }
-    .timeline-turn-box {
-      border: 1px solid var(--card-border);
-      border-radius: 10px;
-      padding: 10px 12px;
-      background: rgba(0, 0, 0, 0.18);
-    }
-    .timeline-turn-hdr {
-      display: flex;
-      justify-content: space-between;
-      font-size: 12px;
-      font-weight: 600;
-      margin-bottom: 6px;
-      color: var(--primary);
-    }
-    .timeline-call-row {
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-      font-size: 12px;
-      padding: 6px 0;
-      border-top: 1px dashed var(--card-border);
-      color: var(--text-muted);
-    }
-    .filter-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      margin-bottom: 14px;
-      padding: 10px 14px;
-      border-radius: 12px;
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-    }
-    .filter-toolbar .form-input, .filter-toolbar .form-select {
-      padding: 6px 10px;
-      font-size: 12px;
-      width: auto;
-      min-width: 140px;
-    }
-    .request-history { margin-bottom: 28px; }
-    .request-history summary { cursor: pointer; font-weight: 600; margin-bottom: 12px; }
-    .request-history-table { overflow-x: auto; }
-    .request-history table { border-collapse: collapse; width: 100%; font-size: 13px; }
-    .request-history th, .request-history td { text-align: left; padding: 9px; border-bottom: 1px solid var(--card-border); }
-    .request-history th { color: var(--text-muted); }
-    .request-history td:nth-child(n+5) { text-align: right; font-variant-numeric: tabular-nums; }
-    .request-history nav { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-    .modal-tab-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 10px;
-    }
-    .modal-tab-btn {
-      padding: 5px 10px;
-      font-size: 12px;
-      border-radius: 999px;
-      border: 1px solid var(--card-border);
-      background: transparent;
-      color: var(--text-muted);
-      cursor: pointer;
-    }
-    .modal-tab-btn.active {
-      background: rgba(56, 189, 248, 0.16);
-      border-color: var(--primary);
-      color: var(--primary);
-      font-weight: 600;
-    }
-    .delta-chip {
-      display: inline-block;
-      padding: 1px 6px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-weight: 600;
-      background: rgba(148, 163, 184, 0.14);
-      color: var(--text-muted);
-    }
-    .delta-chip.up { background: rgba(245, 158, 11, 0.16); color: var(--warning); }
-    .delta-chip.down { background: rgba(16, 185, 129, 0.16); color: var(--success); }
-    .delta-chip.jump { border: 1px solid var(--danger); color: var(--danger); }
-    .target-banner {
-      background: linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(129, 140, 248, 0.1));
-      border: 1px solid rgba(56, 189, 248, 0.45);
-      border-radius: 14px;
-      padding: 16px 20px;
-      margin-bottom: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .target-banner.is-warn {
-      background: rgba(251, 191, 36, 0.1);
-      border-color: rgba(251, 191, 36, 0.45);
-    }
-    .target-banner-hdr {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-    .source-tag {
-      font-size: 11px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-weight: 600;
-      background: rgba(56, 189, 248, 0.2);
-      color: var(--primary);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-    }
-    .source-tag.desktop {
-      background: rgba(129, 140, 248, 0.2);
-      color: var(--accent);
-      border-color: rgba(129, 140, 248, 0.4);
-    }
-    .progress-bar-fill.warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
-    .progress-bar-fill.crit { background: linear-gradient(90deg, #ef4444, #f87171); }
-    .cross-summary-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-left: auto;
-    }
+      color-scheme: light;
+      --background: #fff; --foreground: #202124; --card: #fff;
+      --secondary: #f1f1f1; --secondary-foreground: #62666d;
+      --muted-foreground: #85898f; --border: #ececee;
+      --primary: #4c8fe8; --success: #579b45; --error: #df5158;
+      --bg: var(--background); --text: var(--foreground); --text-muted: var(--muted-foreground);
+      --card-bg: var(--card); --card-border: var(--border); --accent: var(--primary);
+      --pt-success-text: #518d40; --pt-error-text: #d74850;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --background: #09090b; --foreground: #ededf0; --card: #111113;
+      --secondary: #232326; --secondary-foreground: #b0b0b7;
+      --muted-foreground: #8e8e99; --border: #262629;
+      --pt-success-text: #83bc71; --pt-error-text: #f17c81;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--background); color: var(--foreground); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+    button, input, select { font: inherit; }
+    button, select { cursor: pointer; }
+    button { color: inherit; }
+    button:disabled { opacity: .4; cursor: default; }
+    button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+    .app-header { max-width: 1240px; margin: auto; padding: 32px 30px 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+    .app-header h1 { margin: 0; font-size: 23px; letter-spacing: -.7px; font-weight: 650; }
+    .app-header nav { margin-left: auto; }
+    .header-actions { display: flex; gap: 8px; }
+    .btn { border: 1px solid var(--border); border-radius: 8px; background: var(--card); padding: 7px 12px; font-size: 12px; }
+    .btn:hover:not(:disabled) { background: var(--secondary); }
+    .icon-button { width: 34px; height: 34px; border-radius: 50%; padding: 0; display: grid; place-items: center; font-size: 19px; }
+    main { max-width: 1240px; margin: 0 auto; padding: 0 30px 40px; }
+    .view { display: flex; flex-direction: column; gap: 20px; }
+    .page-toolbar, .filter-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 6px 0; }
+    .page-toolbar .pt-tabs { margin-left: auto; }
+    select, .form-input { border: 1px solid transparent; border-radius: 999px; padding: 9px 15px; color: var(--foreground); background: var(--secondary); min-height: 38px; max-width: 100%; }
+    select { padding-right: 32px; }
+    .filter-toolbar label { font-size: 12px; color: var(--muted-foreground); }
+    .filter-toolbar input { flex: 1; min-width: 160px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 12px; background: var(--card); padding: 24px 0; }
+    .metric { padding: 0 24px; border-right: 1px solid var(--border); }
+    .metric:last-child { border-right: 0; }
+    .metric-label { color: var(--muted-foreground); font-size: 12px; margin-bottom: 9px; }
+    .metric-number { font-size: 30px; font-weight: 600; letter-spacing: -1px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+    .metric-note { font-size: 12px; color: var(--muted-foreground); margin-top: 8px; }
+    .pt-card-head { padding: 20px 22px 12px; }
+    .pt-card-head h2 { margin: 0; font-size: 14px; font-weight: 500; }
+    .distribution { padding: 22px 26px 26px; display: grid; grid-template-columns: 210px 1fr; align-items: center; gap: 28px; }
+    .donut { width: 172px; height: 172px; border-radius: 50%; background: var(--secondary); position: relative; margin: auto; }
+    .donut::before { content: ''; position: absolute; inset: 24px; background: var(--card); border-radius: 50%; }
+    .donut strong { font-size: 24px; }
+    .legend { display: grid; gap: 15px; min-width: 0; }
+    .legend-row { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+    .legend-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .legend-row b { font-weight: 500; font-variant-numeric: tabular-nums; }
+    .legend-row small { color: var(--muted-foreground); min-width: 38px; text-align: right; }
+    .pt-table td { height: 60px; }
+    .pt-table th, .pt-table td { padding: 14px 18px; }
+    .pt-table tbody tr:hover { background: color-mix(in srgb, var(--foreground) 2%, transparent); }
+    .pt-table td.numeric { font-variant-numeric: tabular-nums; }
+    .pt-table td.account-cell { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted-foreground); }
+    .pt-table .date-cell { color: var(--muted-foreground); white-space: nowrap; font-size: 12px; }
+    .pt-table .model-cell { white-space: nowrap; }
+    .request-history-table { overflow: auto; border: 1px solid var(--border); border-radius: 12px; }
+    .request-history-table table { min-width: 1060px; }
+    .pagination { display: flex; align-items: center; gap: 10px; padding: 4px 0 12px; }
+    .pagination .page-info { margin-right: auto; color: var(--muted-foreground); font-size: 12px; }
+    .empty-state { padding: 48px 24px; color: var(--muted-foreground); text-align: center; }
+    .footer { margin-top: 22px; display: flex; justify-content: space-between; gap: 12px; font-size: 11px; color: var(--muted-foreground); }
+    .footer a { color: inherit; text-decoration: none; }
+    .session-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+    .session-card, .target-banner { border: 1px solid var(--border); border-radius: 12px; padding: 22px; background: var(--card); min-width: 0; }
+    .session-header, .session-footer, .context-header, .context-stats-row, .target-banner-hdr { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .session-workspace { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+    .session-id, .context-stats-row, .time-hint, .context-title { color: var(--muted-foreground); font-size: 12px; }
+    .status-pill, .model-badge, .source-tag { display: inline-block; border-radius: 6px; padding: 3px 7px; background: var(--secondary); font-size: 11px; }
+    .status-active, .status-started { color: var(--pt-success-text); }
+    .model-badge { margin: 16px 0; }
+    .context-percent { font-weight: 600; }
+    .progress-bar-bg { height: 5px; border-radius: 4px; background: var(--secondary); margin: 10px 0; overflow: hidden; }
+    .progress-bar-fill { height: 100%; background: var(--primary); }
+    .progress-bar-fill.warn { background: #e6b144; } .progress-bar-fill.crit { background: var(--error); }
+    .secondary-metrics { display: grid; grid-template-columns: repeat(2,1fr); gap: 16px; padding: 20px 0; }
+    .metric-pill-label { font-size: 11px; color: var(--muted-foreground); }
+    .metric-pill-val { margin-top: 5px; font-weight: 500; }
+    .session-footer { border-top: 1px solid var(--border); padding-top: 15px; flex-wrap: wrap; }
+    .cross-summary-strip { display: flex; gap: 12px; font-size: 12px; color: var(--muted-foreground); }
+    .modal-overlay { display: none; position: fixed; inset: 0; background: #0006; z-index: 100; align-items: center; justify-content: center; padding: 20px; }
+    .modal-overlay.open { display: flex; }
+    .modal-card { width: 100%; max-width: 560px; max-height: 85vh; overflow: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--card); box-shadow: 0 20px 80px #0003; padding: 26px; }
+    .timeline-modal-card { max-width: 820px; }
+    .modal-title { font-size: 18px; font-weight: 600; margin-bottom: 20px; }
+    .form-group { margin-bottom: 16px; } .form-label { display: block; margin-bottom: 6px; }
+    .form-group select, .form-group input { width: 100%; border-radius: 8px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+    .btn-primary { background: var(--foreground); color: var(--background); }
+    .timeline-body { overflow: auto; max-height: 55vh; }
+    .timeline-turn-box { border: 1px solid var(--border); border-radius: 8px; margin-top: 12px; padding: 16px; }
+    .timeline-turn-hdr, .timeline-call-row { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 0; }
+    .timeline-call-row { border-top: 1px solid var(--border); font-size: 12px; }
+    .modal-tab-bar { display: flex; flex-wrap: wrap; gap: 5px; }
+    .modal-tab-btn { background: transparent; border: 0; border-radius: 20px; padding: 6px 12px; }
+    .modal-tab-btn.active { background: var(--secondary); }
+    .insight-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .insight-table td, .insight-table th { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    .delta-chip { border-radius: 4px; padding: 2px 5px; background: var(--secondary); }
+    .delta-chip.up { color: var(--error); } .delta-chip.down { color: var(--success); }
+    @media(max-width:900px) { .pt-grid2 { grid-template-columns: 1fr; } .session-grid { grid-template-columns: 1fr; } .app-header { flex-wrap: wrap; } .app-header nav { order: 3; width: 100%; margin: 0; } }
+    @media(max-width:560px) { main { padding: 0 16px 24px; } .app-header { padding: 22px 16px; } .metrics { grid-template-columns: repeat(2,1fr); gap: 22px 0; } .metric:nth-child(2) { border-right: 0; } .metric-number { font-size: 25px; } .distribution { grid-template-columns: 1fr; } .page-toolbar .pt-tabs { margin-left: 0; } .footer { flex-wrap: wrap; } }
   </style>
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <div class="brand-icon">&gt;_</div>
-      <div>
-        <span class="brand-title">Antigravity CLI 看板</span>
-        <span class="brand-badge">${dv}</span>
-      </div>
-    </div>
-    <div class="controls">
-      <span id="auto-refresh-indicator" style="font-size: 12px; color: var(--success); display: flex; align-items: center; gap: 4px;">
-        <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--success);"></span> 实时同步中 (2s)
-      </span>
-      <button class="btn" id="btn-refresh">刷新</button>
-      <button class="btn" id="btn-toggle-theme">切换主题</button>
+
+  <header class="app-header">
+    <h1>Antigravity 用量</h1>
+    <nav class="pt-tabs" aria-label="主导航">
+      <button class="pt-tab" data-view="overview" aria-current="page">概览</button>
+      <button class="pt-tab" data-view="requests">请求明细</button>
+      <button class="pt-tab" data-view="sessions">会话</button>
+    </nav>
+    <div class="header-actions">
+      <button class="btn icon-button" id="btn-toggle-theme" aria-label="切换深浅色主题" title="切换深浅色主题">◐</button>
+      <button class="btn icon-button" id="btn-refresh" aria-label="刷新数据" title="刷新数据">↻</button>
     </div>
   </header>
-
-  <section class="kpi-grid">
-    <div class="kpi-card">
-      <div class="kpi-label">活跃 CLI 会话数 <span>🖥️</span></div>
-      <div class="kpi-value" id="kpi-active-sessions">--</div>
-      <div class="kpi-sub" id="kpi-total-sessions">总会话: --</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">今日总 Token (All) <span>🛢</span></div>
-      <div class="kpi-value" id="kpi-today-tokens">--</div>
-      <div class="kpi-sub" id="kpi-month-tokens">本月: --</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">整体缓存读取占比 <span>⚡</span></div>
-      <div class="kpi-value" id="kpi-cache-rate">--%</div>
-      <div class="kpi-sub" id="kpi-cache-tokens">缓存读取 Token: --</div>
-    </div>
-    <div class="kpi-card">
-      <div class="kpi-label">来源分布 <span>📊</span></div>
-      <div class="kpi-value" id="kpi-source-ratio" style="font-size: 18px; line-height: 1.4;">CLI: --<br>Desktop: --</div>
-      <div class="kpi-sub">共用同一权威账本</div>
-    </div>
-  </section>
-
-  <details id="request-history" class="request-history">
-    <summary>请求明细</summary>
-    <div class="filter-toolbar">
-      <label for="request-account-filter">账号</label>
-      <select class="form-select" id="request-account-filter">
-        <option value="all">全部账号</option>
-        <option value="unattributed">未归属</option>
-      </select>
-      <label for="request-source-filter">来源</label>
-      <select class="form-select" id="request-source-filter">
-        <option value="all">全部来源</option>
-        <option value="cli">CLI</option>
-        <option value="desktop">Desktop</option>
-        <option value="ide">IDE</option>
-      </select>
-      <button type="button" class="btn" id="request-history-refresh">刷新明细</button>
-      <span id="request-history-status" role="status"></span>
-    </div>
-    <div class="request-history-table">
-      <table aria-label="逐笔请求明细">
-        <thead><tr><th>时间</th><th>账号</th><th>来源</th><th>模型</th><th>输入</th><th>缓存读取</th><th>输出</th><th>总 Token</th><th>状态</th></tr></thead>
-        <tbody id="request-history-rows"></tbody>
-      </table>
-    </div>
-    <nav aria-label="请求明细分页">
-      <button type="button" class="btn" id="request-history-prev" disabled>上一页</button>
-      <button type="button" class="btn" id="request-history-next" disabled>下一页</button>
-    </nav>
-  </details>
-
+  <main>
+    <section class="view" id="overview-view" aria-label="用量概览">
+      <div class="page-toolbar">
+        <select id="overview-account" aria-label="概览账号"><option value="all">全部账号</option><option value="unattributed">未归属</option></select>
+        <span id="period-caption" class="metric-note">累计用量</span>
+        <div class="pt-tabs" aria-label="统计周期">
+          <button class="pt-tab" data-period="today">今天</button><button class="pt-tab" data-period="week">近 7 天</button>
+          <button class="pt-tab" data-period="month">本月</button><button class="pt-tab" data-period="all" aria-current="page">全部</button>
+        </div>
+      </div>
+      <div class="metrics">
+        <div class="metric"><div class="metric-label">总 Token</div><div class="metric-number" id="kpi-today-tokens">—</div><div class="metric-note" id="kpi-month-tokens">读取中</div></div>
+        <div class="metric"><div class="metric-label">请求次数</div><div class="metric-number" id="kpi-requests">—</div><div class="metric-note">按去重后的请求统计</div></div>
+        <div class="metric"><div class="metric-label">缓存命中率</div><div class="metric-number" id="kpi-cache-rate">—</div><div class="metric-note" id="kpi-cache-tokens">—</div></div>
+        <div class="metric"><div class="metric-label">活跃会话</div><div class="metric-number" id="kpi-active-sessions">—</div><div class="metric-note" id="kpi-total-sessions">—</div></div>
+      </div>
+      <div class="pt-grid2">
+        <section class="pt-card"><div class="pt-card-head"><h2>用量分布</h2></div><div class="distribution"><div id="token-donut" class="donut" role="img" aria-label="输入、缓存和输出用量"><div class="pt-donut-total"><strong id="donut-total">—</strong><span class="metric-note">Token</span></div></div><div class="legend" id="token-legend"></div></div></section>
+        <section class="pt-card"><div class="pt-card-head"><h2>模型分布</h2></div><div class="distribution"><div id="model-donut" class="donut" role="img" aria-label="模型用量分布"><div class="pt-donut-total"><strong id="model-count">—</strong><span class="metric-note">模型</span></div></div><div class="legend" id="model-legend"></div></div></section>
+      </div>
+      <section class="pt-card"><div class="pt-card-head"><h2>模型数据</h2><span class="metric-note" id="kpi-source-ratio"></span></div><div class="pt-table-wrap"><table class="pt-table" aria-label="模型用量"><thead><tr><th>模型</th><th class="numeric">请求次数</th><th class="numeric">Token</th><th class="numeric">输入</th><th class="numeric">缓存读取</th><th class="numeric">缓存命中率</th><th class="numeric">输出</th></tr></thead><tbody id="model-rows"></tbody></table></div></section>
+    </section>
+    <section class="view request-history" id="request-history" aria-label="请求明细" hidden>
+      <div class="filter-toolbar">
+        <select id="request-account-filter" aria-label="请求账号"><option value="all">全部账号</option><option value="unattributed">未归属</option></select>
+        <select id="request-source-filter" aria-label="请求来源"><option value="all">全部来源</option><option value="cli">CLI</option><option value="desktop">Desktop</option><option value="ide">IDE</option></select>
+        <button class="btn" id="request-history-refresh">刷新明细</button>
+      </div>
+      <div class="request-history-table"><table class="pt-table" aria-label="逐笔请求明细"><thead><tr><th>时间</th><th>账号</th><th>来源</th><th>模型</th><th class="numeric">输入</th><th class="numeric">缓存读取</th><th class="numeric">输出</th><th class="numeric">总 Token</th><th>结果</th></tr></thead><tbody id="request-history-rows"></tbody></table></div>
+      <nav class="pagination" aria-label="请求明细分页"><span class="page-info" id="request-history-status" role="status"></span><button class="btn" id="request-history-prev" disabled>上一页</button><button class="btn" id="request-history-next" disabled>下一页</button></nav>
+    </section>
+    <section class="view" id="sessions-view" aria-label="会话" hidden>
   <div id="targeted-session-host"></div>
-
-  <div class="section-title">
-    <span>并发 CLI 会话实时看板</span>
-    <span style="font-size: 12px; font-weight: normal; color: var(--text-muted);">(按会话 ID 独立区分，相同工作目录并发互不干扰)</span>
-  </div>
 
   <div class="filter-toolbar" id="session-filter-bar">
     <input type="text" class="form-input" id="filter-session-query" placeholder="搜索工作区、会话 ID 或模型…" style="flex:1;min-width:180px;">
@@ -691,6 +277,10 @@ function renderDashboardHtml(initialData = {}) {
     <div class="empty-state">正在扫描本机 CLI 会话状态...</div>
   </div>
 
+
+    </section>
+    <footer class="footer"><span id="auto-refresh-indicator" role="status">正在读取本地记录…</span><a href="https://github.com/WhiteBr1ck/agy-powertools" target="_blank" rel="noreferrer">界面基于 Agy Powertools · MIT</a></footer>
+  </main>
   <!-- 按模型上下文配置弹窗 -->
   <div id="context-modal" class="modal-overlay">
     <div class="modal-card">
@@ -826,12 +416,32 @@ function renderDashboardHtml(initialData = {}) {
         const tr = document.createElement('tr');
         const values = [new Date(row.timestamp).toLocaleString(), row.account || '未归属', sourceLabels[row.source] || row.source, row.model || '—',
           row.inputTokens, row.cacheReadTokens, row.outputTokens, row.totalTokens, statusLabels[row.status] || '—'];
-        for (const value of values) {
+        for (const [index, value] of values.entries()) {
           const td = document.createElement('td');
-          td.textContent = typeof value === 'number' ? value.toLocaleString() : value;
+          td.textContent = typeof value === 'number' ? formatTokens(value) : value;
+          td.title = String(value);
+          if (index >= 4 && index <= 7) td.className = 'numeric';
+          if (index === 0) td.className = 'date-cell';
+          if (index === 1) td.className = 'account-cell';
+          if (index === 3) td.className = 'model-cell';
+          if (index === 8) {
+            const badge = document.createElement('span');
+            badge.className = 'pt-status';
+            badge.dataset.state = row.status === 'failed' ? 'error' : row.status;
+            const dot = document.createElement('span');
+            dot.className = 'pt-status-dot';
+            badge.append(dot, document.createTextNode(String(value)));
+            td.replaceChildren(badge);
+          }
           tr.appendChild(td);
         }
         fragment.appendChild(tr);
+      }
+      if (!data.requests.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 9; td.className = 'empty-state'; td.textContent = '没有匹配的请求';
+        tr.append(td); fragment.append(tr);
       }
       requestRows.replaceChildren(fragment);
       requestPage = data.page;
@@ -840,10 +450,9 @@ function renderDashboardHtml(initialData = {}) {
       requestNext.disabled = data.page >= lastPage;
     }
 
-    requestHistory.addEventListener('toggle', () => {
-      if (requestHistory.open) loadRequestHistory(requestPage);
-    });
-    requestAccount.onchange = requestSource.onchange = () => loadRequestHistory(1);
+
+    requestAccount.onchange = () => { document.getElementById('overview-account').value = requestAccount.value; loadRequestHistory(1); };
+    requestSource.onchange = () => loadRequestHistory(1);
     document.getElementById('request-history-refresh').onclick = () => loadRequestHistory(requestPage);
     requestPrev.onclick = () => loadRequestHistory(requestPage - 1);
     requestNext.onclick = () => loadRequestHistory(requestPage + 1);
@@ -1036,7 +645,7 @@ function renderDashboardHtml(initialData = {}) {
         const limitDisplay = formatTokens(s.contextLimitTokens);
         const remainDisplay = s.contextRemainingTokens !== null ? formatTokens(s.contextRemainingTokens) : (s.contextLimitTokens && s.contextUsedTokens !== null ? formatTokens(Math.max(0, s.contextLimitTokens - s.contextUsedTokens)) : '未知');
         const statusClass = 'status-' + (s.status || 'stale');
-        const statusLabel = s.status === 'active' ? '🟢 运行中' : (s.status === 'idle' ? '🟡 空闲' : (s.status === 'started' ? '🔵 刚启动' : '⚪ 已结束'));
+        const statusLabel = s.status === 'active' ? '运行中' : (s.status === 'idle' ? '空闲' : (s.status === 'started' ? '刚启动' : '已结束'));
         const modelLabel = s.modelLabel || s.model || '未识别模型';
         const turns = s.turnCount || 0;
         const steps = s.stepCount || s.requestCount || 0;
@@ -1051,7 +660,7 @@ function renderDashboardHtml(initialData = {}) {
             <div class="session-header">
               <div class="session-title-group">
                 <div class="session-workspace" title="\${s.cwd || s.sessionId}">
-                  📁 \${cwdName}
+                  \${cwdName}
                 </div>
                 <div class="session-id">ID: \${s.shortId} \${s.isSubagent ? '(子代理)' : ''}</div>
               </div>
@@ -1079,15 +688,15 @@ function renderDashboardHtml(initialData = {}) {
             <div class="secondary-metrics">
               <div class="metric-pill">
                 <div class="metric-pill-label">累计处理 Token</div>
-                <div class="metric-pill-val">🛢 \${formatTokens(s.sessionTotalTokens)}</div>
+                <div class="metric-pill-val">\${formatTokens(s.sessionTotalTokens)}</div>
               </div>
               <div class="metric-pill">
                 <div class="metric-pill-label">缓存读取占比</div>
-                <div class="metric-pill-val">⚡ \${cacheHit}</div>
+                <div class="metric-pill-val">\${cacheHit}</div>
               </div>
               <div class="metric-pill">
                 <div class="metric-pill-label">轮次与步数</div>
-                <div class="metric-pill-val">⏱ \${turns} 轮 \${steps} 步</div>
+                <div class="metric-pill-val">\${turns} 轮 \${steps} 步</div>
               </div>
               <div class="metric-pill">
                 <div class="metric-pill-label">流式速度</div>
@@ -1099,11 +708,11 @@ function renderDashboardHtml(initialData = {}) {
               <span class="time-hint">最后活跃: \${timeAgo(s.lastActiveMs)}</span>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <button class="btn" onclick="openTimelineModal('\${escAttr(s.sessionId)}', '\${escAttr(s.shortId)}', '\${escAttr(s.cwd || '')}', 'cli')">
-                  📋 时间线与历史
+                  时间线
                 </button>
                 <button class="btn" title="复制本会话精确链接" onclick="copyTextFallback('\${escAttr(shareUrl)}')">🔗</button>
                 <button class="btn" onclick="openContextModal('\${escAttr(s.model || s.modelLabel || '')}', '\${escAttr(s.modelLabel || s.model || '')}', \${s.contextLimitTokens || 128000})">
-                  ⚙️ 上下文配置
+                  上下文配置
                 </button>
               </div>
             </div>
@@ -1112,26 +721,30 @@ function renderDashboardHtml(initialData = {}) {
       }).join('');
     }
 
+    let dataLoading = false;
+    let dataQueued = false;
     async function loadData() {
+      if (dataLoading) { dataQueued = true; return; }
+      dataLoading = true;
+      try { await readDashboardData(); }
+      finally {
+        dataLoading = false;
+        if (dataQueued) { dataQueued = false; loadData(); }
+      }
+    }
+    async function readDashboardData() {
+      const selectedAccount = document.getElementById('overview-account').value;
+      const selectedPeriod = overviewPeriod;
       const [sessionsRes, usageRes] = await Promise.all([
         fetchApi('/api/sessions'),
-        fetchApi('/api/usage'),
+        fetchApi('/api/usage?' + new URLSearchParams({ period: selectedPeriod, account: selectedAccount })),
         targetSessionId ? loadTargetedSession() : Promise.resolve(null)
       ]);
 
-      if (usageRes && usageRes.ok && usageRes.totals) {
-        document.getElementById('kpi-today-tokens').innerText = formatTokens(usageRes.totals.totalTokens);
-        document.getElementById('kpi-month-tokens').innerText = '本月/全量: ' + formatTokens(usageRes.totals.totalTokens);
-        const inp = Number(usageRes.totals.inputTokens || 0);
-        const cap = Number(usageRes.totals.cacheTokens || 0);
-        const rate = (inp + cap) > 0 ? ((cap / (inp + cap)) * 100).toFixed(1) : 0;
-        document.getElementById('kpi-cache-rate').innerText = rate + '%';
-        document.getElementById('kpi-cache-tokens').innerText = '缓存读取: ' + formatTokens(cap);
-        if (usageRes.sourceBreakdown) {
-          document.getElementById('kpi-source-ratio').innerHTML =
-            'CLI: ' + formatTokens(usageRes.sourceBreakdown.cli) + '<br>Desktop: ' + formatTokens(usageRes.sourceBreakdown.desktop);
-        }
-      }
+      if (usageRes?.ok && usageRes.totals && selectedAccount === document.getElementById('overview-account').value && selectedPeriod === overviewPeriod) renderOverview(usageRes);
+      document.getElementById('auto-refresh-indicator').textContent = usageRes?.ok && sessionsRes?.ok
+        ? '本机记录 · 更新于 ' + new Date().toLocaleTimeString()
+        : '读取失败 · 请点击刷新重试';
 
       if (!sessionsRes || !sessionsRes.ok || !sessionsRes.sessions || sessionsRes.sessions.length === 0) {
         activeSessions = [];
@@ -1371,15 +984,132 @@ function renderDashboardHtml(initialData = {}) {
       }
     };
 
-    document.getElementById('btn-refresh').onclick = loadData;
-    document.getElementById('btn-toggle-theme').onclick = () => {
-      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-      const next = cur === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-    };
+    let overviewPeriod = 'all';
+    let activeView = 'overview';
+    const palette = ['#60a5fa', '#fbbf24', '#34d399', '#a78bfa', '#fb7185', '#22d3ee'];
 
-    loadData();
-    setInterval(loadData, 2000);
+    function renderDonut(elementId, legendId, rows) {
+      const total = rows.reduce((sum, row) => sum + row.value, 0);
+      let position = 0;
+      const stops = [];
+      const legend = document.getElementById(legendId);
+      legend.replaceChildren();
+      rows.forEach((row, index) => {
+        const color = palette[index % palette.length];
+        const start = position;
+        position += total ? row.value / total * 100 : 0;
+        stops.push(color + ' ' + start + '% ' + position + '%');
+        const item = document.createElement('div');
+        item.className = 'legend-row';
+        const dot = document.createElement('span');
+        dot.className = 'pt-donut-dot';
+        dot.style.background = color;
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = row.name;
+        name.title = row.name;
+        const value = document.createElement('b');
+        value.textContent = formatTokens(row.value);
+        value.title = row.value.toLocaleString();
+        const share = document.createElement('small');
+        share.textContent = (total ? row.value / total * 100 : 0).toFixed(1) + '%';
+        item.append(dot, name, value, share);
+        legend.append(item);
+      });
+      document.getElementById(elementId).style.background = total ? 'conic-gradient(' + stops.join(',') + ')' : 'var(--secondary)';
+      if (!rows.length) { legend.textContent = '此范围暂无用量'; }
+    }
+
+    function renderOverview(data) {
+      const totals = data.totals;
+      const input = Number(totals.inputTokens || 0);
+      const cache = Number(totals.cacheTokens || 0);
+      const output = Number(totals.outputTokens || 0);
+      document.getElementById('kpi-today-tokens').textContent = formatTokens(totals.totalTokens);
+      document.getElementById('kpi-month-tokens').textContent = '输入、缓存读取与输出';
+      document.getElementById('kpi-requests').textContent = Number(totals.steps || 0).toLocaleString();
+      document.getElementById('kpi-cache-rate').textContent = (input + cache ? cache / (input + cache) * 100 : 0).toFixed(1) + '%';
+      document.getElementById('kpi-cache-tokens').textContent = '缓存读取 ' + formatTokens(cache);
+      document.getElementById('donut-total').textContent = formatTokens(totals.totalTokens);
+      document.getElementById('kpi-source-ratio').textContent = data.sourceBreakdown ? 'CLI ' + formatTokens(data.sourceBreakdown.cli) + ' · Desktop ' + formatTokens(data.sourceBreakdown.desktop) : '';
+      renderDonut('token-donut', 'token-legend', [{name:'输入', value:input}, {name:'缓存读取', value:cache}, {name:'输出', value:output}]);
+      const models = data.topModels || [];
+      const shown = models.slice(0, 4).map(model => ({name:model.label || model.modelKey, value:model.totalTokens}));
+      const remainder = Math.max(0, totals.totalTokens - shown.reduce((sum, row) => sum + row.value, 0));
+      if (remainder) shown.push({name:'其他模型', value:remainder});
+      renderDonut('model-donut', 'model-legend', shown);
+      document.getElementById('model-count').textContent = models.length === 10 ? '10+' : String(models.length);
+      const body = document.getElementById('model-rows');
+      body.replaceChildren();
+      models.forEach((model, index) => {
+        const tr = document.createElement('tr');
+        const inp = Number(model.inputTokens || 0), cap = Number(model.cacheTokens || 0);
+        const cells = [model.label || model.modelKey, Number(model.steps || 0).toLocaleString(), formatTokens(model.totalTokens), formatTokens(inp), formatTokens(cap), (inp + cap ? cap / (inp + cap) * 100 : 0).toFixed(1) + '%', formatTokens(model.outputTokens)];
+        cells.forEach((value, column) => {
+          const td = document.createElement('td');
+          td.textContent = value;
+          if (column) td.className = 'numeric';
+          else {
+            const dot = document.createElement('span');
+            dot.className = 'pt-donut-dot';
+            dot.style.background = palette[index % palette.length];
+            dot.style.display = 'inline-block';
+            dot.style.marginRight = '9px';
+            td.prepend(dot);
+          }
+          if (column === 5) td.style.color = 'var(--pt-success-text)';
+          tr.append(td);
+        });
+        body.append(tr);
+      });
+      if (!models.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 7;
+        td.className = 'empty-state';
+        td.textContent = '此范围暂无模型用量';
+        tr.append(td);
+        body.append(tr);
+      }
+      for (const select of [document.getElementById('overview-account'), requestAccount]) {
+        const selected = select.value;
+        const options = new Map([['all','全部账号'], ['unattributed','未归属']]);
+        for (const account of data.accounts || []) options.set(account.accountScopeKey, account.email || account.accountScopeKey);
+        for (const option of select.options) if (!options.has(option.value)) options.set(option.value, option.textContent);
+        select.replaceChildren(...Array.from(options, ([value, label]) => new Option(label, value)));
+        select.value = selected;
+      }
+    }
+
+    function selectView(view) {
+      activeView = view;
+      for (const button of document.querySelectorAll('[data-view]')) {
+        if (button.dataset.view === view) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+      }
+      document.getElementById('overview-view').hidden = view !== 'overview';
+      requestHistory.hidden = view !== 'requests';
+      document.getElementById('sessions-view').hidden = view !== 'sessions';
+      if (view === 'requests') loadRequestHistory(requestPage); else loadData();
+    }
+    for (const button of document.querySelectorAll('[data-view]')) button.onclick = () => selectView(button.dataset.view);
+    for (const button of document.querySelectorAll('[data-period]')) button.onclick = () => {
+      overviewPeriod = button.dataset.period;
+      for (const item of document.querySelectorAll('[data-period]')) { if (item === button) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current'); }
+      document.getElementById('period-caption').textContent = {today:'今日用量', week:'近 7 天用量', month:'本月用量', all:'累计用量'}[overviewPeriod];
+      loadData();
+    };
+    document.getElementById('overview-account').onchange = event => { requestAccount.value = event.target.value; requestPage = 1; loadData(); };
+    document.getElementById('btn-refresh').onclick = () => { if (activeView === 'requests') loadRequestHistory(requestPage); else loadData(); };
+    let savedTheme = 'light';
+    try { savedTheme = localStorage.getItem('agy-dashboard-theme') || 'light'; } catch {}
+    document.documentElement.setAttribute('data-theme', savedTheme === 'dark' ? 'dark' : 'light');
+    document.getElementById('btn-toggle-theme').onclick = () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('agy-dashboard-theme', next); } catch {}
+    };
+    selectView(targetSessionId ? 'sessions' : 'overview');
+    setInterval(() => { if (!document.hidden && !dataLoading && activeView !== 'requests') loadData(); }, 30000);
   </script>
 </body>
 </html>`;
@@ -1572,6 +1302,7 @@ async function startCliUiServer(options = {}) {
             const period = reqUrl.searchParams.get('period') || 'all';
             const usage = await queryCliUsage({
               period,
+              account: reqUrl.searchParams.get('account') === 'all' ? undefined : (reqUrl.searchParams.get('account') || undefined),
               stateDir: options.stateDir,
               agCliDir: options.agCliDir,
               agDir: options.agDir,

@@ -104,3 +104,33 @@ SOFTWARE.
 | `@Jemiking` | [PR #69](https://github.com/elviscjn-cjn/antigravity-context-viewer/pull/69) | `9b5fc6f4` | Antigravity 2.34.0 窗口加载与 bootstrap CSRF 兼容方案（#69） |
 | `@awu5425` | [PR #73](https://github.com/elviscjn-cjn/antigravity-context-viewer/pull/73) | `54704311` | 安装器对 Antigravity 2.34.0 `loadHubWindowUrl` 锚点适配方案（#73） |
 | `@LC9999216` | [PR #65](https://github.com/elviscjn-cjn/antigravity-context-viewer/pull/65) | `58b3235c` | 独立提交同题 2.34.0 窗口加载与 bootstrap CSRF 兼容方案（与上述已采纳方案重叠，#65） |
+
+
+## Agy Powertools dashboard UI
+
+The standalone dashboard adapts navigation, cards, tables, chart legends and styles from `lib/native-panels.js` in [Agy Powertools](https://github.com/WhiteBr1ck/agy-powertools), version 2.19.14.
+
+```text
+MIT License
+
+Copyright (c) 2026 WhiteBr1ck and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
